@@ -21,7 +21,10 @@
         "foregroundImage": "./assets/hair-and-care-logo.png",
         "backgroundColor": "#4A0A12"
       },
-      "package": "app.hairandcare.customer"
+      "package": "app.hairandcare.customer",
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "plugins": [
       "expo-router",
@@ -38,6 +41,16 @@
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "4a9e152b-e6db-45a2-9f87-2c5c4f50a4f9"
+      }
     }
   }
 }

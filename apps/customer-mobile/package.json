@@ -9,7 +9,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "build:web:prod": "cross-env NODE_ENV=production expo export --platform web",
-    "build:apk": "eas build -p android --profile preview",
+    "build:apk": "npx eas-cli@latest build -p android --profile preview",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
