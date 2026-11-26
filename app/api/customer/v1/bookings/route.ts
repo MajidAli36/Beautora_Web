@@ -25,7 +25,6 @@ export async function GET(request: Request) {
 
   const admin = caAdmin();
 
-  // Prefer app-customer + CUSTOMER_APP attribution (exact phone, not partial).
   const { data: appCustomers } = await admin
     .from("customer_app_customers")
     .select("id")
@@ -75,9 +74,18 @@ export async function GET(request: Request) {
   return NextResponse.json({ bookings: bookings ?? [] });
 }
 
+function dataUrlToFile(dataUrl: string, filename: string): File | null {
+  const m = /^data:([^;]+);base64,(.+)$/i.exec(dataUrl.trim());
+  if (!m) return null;
+  const mime = m[1] || "image/jpeg";
+  const buf = Buffer.from(m[2]!, "base64");
+  if (!buf.length) return null;
+  return new File([buf], filename, { type: mime });
+}
+
 /**
  * POST — create booking via existing online booking engine (shared appointments row).
- * Tags source=CUSTOMER_APP + customer_app_id + app_customer_id.
+ * Supports advance payment screenshot (base64 data URL) when salon requires advance.
  */
 export async function POST(request: Request) {
   const ctx = await resolveCustomerAppRequest(request);
@@ -96,6 +104,10 @@ export async function POST(request: Request) {
     staffId?: string;
     serviceIds?: string[];
     notes?: string;
+    advanceAmount?: number;
+    advanceMethod?: "CASH" | "CARD" | "OTHER";
+    paymentProofBase64?: string;
+    paymentProofName?: string;
   };
   try {
     body = await request.json();
@@ -124,6 +136,17 @@ export async function POST(request: Request) {
   }
   if (!serviceIds.length) return jsonError("serviceIds required", 400);
 
+  const proofRaw = String(body.paymentProofBase64 || "").trim();
+  const paymentProof = proofRaw
+    ? dataUrlToFile(
+        proofRaw,
+        String(body.paymentProofName || "payment-proof.jpg").slice(0, 120)
+      )
+    : null;
+  if (proofRaw && !paymentProof) {
+    return jsonError("Invalid payment screenshot. Use JPG, PNG, or WebP under 5 MB.", 400);
+  }
+
   const { upsertAppCustomer } = await import("@/lib/customer-apps/domain");
   const appCustomer = await upsertAppCustomer({
     customerAppId: ctx.app.id,
@@ -144,6 +167,11 @@ export async function POST(request: Request) {
     staffId: body.staffId,
     serviceIds,
     notes: body.notes?.trim(),
+    advanceAmount:
+      body.advanceAmount != null ? Number(body.advanceAmount) : undefined,
+    advanceMethod: body.advanceMethod || "OTHER",
+    advanceNotes: "Advance via customer app",
+    paymentProof,
     customerAppId: ctx.app.id,
     appCustomerId: appCustomer.id,
   });

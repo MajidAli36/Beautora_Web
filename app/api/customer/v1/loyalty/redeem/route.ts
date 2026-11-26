@@ -37,6 +37,9 @@ export async function POST(request: Request) {
       ok: true,
       balance: result.balance,
       redeemed: result.redeemed,
+      discountAmount: result.discountAmount,
+      remainderPoints: result.remainderPoints,
+      phone: result.phone,
     });
   } catch (e) {
     return jsonError(e instanceof Error ? e.message : "Redeem failed", 400);

@@ -19,7 +19,18 @@ export type CustomerOption = {
   first_name: string;
   last_name: string | null;
   phone: string | null;
+  customerType?: "INHOUSE" | "APP" | "LINKED";
+  appCustomerId?: string | null;
+  userCode?: string | null;
+  username?: string | null;
 };
+
+function typeBadge(type?: CustomerOption["customerType"]) {
+  if (type === "APP") return { label: "App", className: "bg-sky-100 text-sky-800" };
+  if (type === "LINKED") return { label: "Linked", className: "bg-emerald-100 text-emerald-800" };
+  if (type === "INHOUSE") return { label: "In-house", className: "bg-stone-100 text-stone-700" };
+  return null;
+}
 
 type CustomerPickerProps = {
   customers: CustomerOption[];
@@ -37,7 +48,21 @@ type CustomerPickerProps = {
 };
 
 function labelFor(c: CustomerOption) {
-  return formatCustomerName(c.first_name, c.last_name) + (c.phone ? ` · ${c.phone}` : "");
+  const type =
+    c.customerType === "APP"
+      ? " · App"
+      : c.customerType === "LINKED"
+        ? " · Linked"
+        : c.customerType === "INHOUSE"
+          ? " · In-house"
+          : "";
+  const code = c.userCode ? ` · ${c.userCode}` : "";
+  return (
+    formatCustomerName(c.first_name, c.last_name) +
+    (c.phone ? ` · ${c.phone}` : "") +
+    code +
+    type
+  );
 }
 
 function filterLocal(customers: CustomerOption[], query: string, limit: number) {
@@ -327,15 +352,29 @@ export function CustomerPicker({
                       selectCustomer(c);
                     }}
                   >
-                    <span className="font-medium">{label || "Unnamed"}</span>
-                    {c.phone ? (
+                    <span className="flex w-full items-center justify-between gap-2">
+                      <span className="font-medium">{label || "Unnamed"}</span>
+                      {typeBadge(c.customerType) ? (
+                        <span
+                          className={cn(
+                            "shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold",
+                            active
+                              ? "bg-primary-foreground/20 text-primary-foreground"
+                              : typeBadge(c.customerType)!.className
+                          )}
+                        >
+                          {typeBadge(c.customerType)!.label}
+                        </span>
+                      ) : null}
+                    </span>
+                    {c.phone || c.userCode ? (
                       <span
                         className={cn(
                           "text-xs",
                           active ? "text-primary-foreground/80" : "text-muted-foreground"
                         )}
                       >
-                        {c.phone}
+                        {[c.phone, c.userCode].filter(Boolean).join(" · ")}
                       </span>
                     ) : null}
                   </button>

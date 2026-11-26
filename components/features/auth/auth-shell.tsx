@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { AuthBrandPanel } from "@/components/features/auth/auth-brand-panel";
 import { BeautoraWordmark } from "@/components/brand/beautora-logo";
+import { SYNCOPS } from "@/lib/print/syncops";
 
 type AuthShellProps = {
   children: React.ReactNode;
@@ -44,6 +45,18 @@ export function AuthShell({ children }: AuthShellProps) {
         />
         <div className="relative mx-auto flex w-full max-w-[min(100%,28rem)] flex-1 flex-col justify-start px-[clamp(1rem,4vw,2.5rem)] py-[clamp(1rem,3vh,2.75rem)] pb-[max(2rem,env(safe-area-inset-bottom))] lg:max-w-[min(92%,26rem)] lg:justify-center xl:max-w-[28rem]">
           {children}
+          <p className="mt-8 text-center text-xs tracking-wide text-[var(--m-muted)]">
+            <a
+              href={SYNCOPS.builder.url}
+              target="_blank"
+              rel="noopener noreferrer me author"
+              className="font-medium text-[var(--m-ink-soft)] underline-offset-4 transition-colors hover:text-[var(--m-accent)] hover:underline"
+            >
+              {SYNCOPS.builder.label}
+            </a>
+            <span className="mx-1.5 text-[var(--m-line)]">·</span>
+            <span>{SYNCOPS.name}</span>
+          </p>
         </div>
       </section>
     </div>

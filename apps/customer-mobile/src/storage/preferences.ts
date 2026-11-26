@@ -6,6 +6,8 @@ const KEY = "@beautora/customer_prefs_v1";
 export type CustomerPreferences = {
   /** Profile + phone saved at least once */
   onboardingComplete: boolean;
+  /** PIN created during registration */
+  pinSet: boolean;
   /** Theme chosen after onboarding */
   themeSelected: boolean;
   themeId: ThemePresetId;
@@ -13,6 +15,7 @@ export type CustomerPreferences = {
 
 const DEFAULTS: CustomerPreferences = {
   onboardingComplete: false,
+  pinSet: false,
   themeSelected: false,
   themeId: "salon",
 };

@@ -7,6 +7,14 @@ export type CustomerProfile = {
   lastName: string;
   phone: string;
   email: string;
+  /** Server UUID (internal) */
+  customerId?: string;
+  /** Human-style unique member ID, e.g. HC-4K7M2N */
+  userCode?: string;
+  /** Unique username handle, e.g. ayesha.khan */
+  username?: string;
+  /** 16-digit loyalty card number */
+  cardNumber?: string;
 };
 
 const EMPTY: CustomerProfile = {
@@ -14,6 +22,10 @@ const EMPTY: CustomerProfile = {
   lastName: "",
   phone: "",
   email: "",
+  customerId: "",
+  userCode: "",
+  username: "",
+  cardNumber: "",
 };
 
 export async function loadProfile(): Promise<CustomerProfile> {
@@ -28,4 +40,8 @@ export async function loadProfile(): Promise<CustomerProfile> {
 
 export async function saveProfile(profile: CustomerProfile): Promise<void> {
   await AsyncStorage.setItem(KEY, JSON.stringify(profile));
+}
+
+export async function clearProfile(): Promise<void> {
+  await AsyncStorage.setItem(KEY, JSON.stringify({ ...EMPTY }));
 }

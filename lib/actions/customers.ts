@@ -118,6 +118,7 @@ async function upsertNormalizedCustomer(input: {
       email,
       notes: input.notes ?? null,
       tags: input.tags,
+      customer_origin: "INHOUSE",
       updated_at: new Date().toISOString(),
     })
     .eq("id", ensured.customerId)
@@ -230,6 +231,10 @@ export type CustomerDirectoryRow = {
   totalSpent: number;
   visitCount: number;
   lastVisitAt: string | null;
+  /** Derived: INHOUSE | APP | LINKED */
+  customerType: "INHOUSE" | "APP" | "LINKED";
+  customerOrigin?: string | null;
+  appCustomerId?: string | null;
 };
 
 /** Customers list with spend / last visit for the directory UI. */
@@ -315,8 +320,33 @@ export async function getCustomersDirectory(search?: string): Promise<{
   monthStart.setDate(1);
   monthStart.setHours(0, 0, 0, 0);
 
+  const appLinkByCrm = new Map<string, string>();
+  if (customerIds.length > 0) {
+    try {
+      const admin = createAdminClient();
+      const { data: appLinks } = await admin
+        .from("customer_app_customers")
+        .select("id, salon_customer_id")
+        .eq("organization_id", org.organizationId)
+        .eq("is_active", true)
+        .in("salon_customer_id", customerIds);
+      for (const link of appLinks ?? []) {
+        if (link.salon_customer_id) {
+          appLinkByCrm.set(link.salon_customer_id as string, link.id as string);
+        }
+      }
+    } catch {
+      /* service role optional for type badges */
+    }
+  }
+
   const rows: CustomerDirectoryRow[] = (customers ?? []).map((c) => {
     const stats = byCustomer.get(c.id);
+    const appId = appLinkByCrm.get(c.id) ?? null;
+    const origin = (c as { customer_origin?: string | null }).customer_origin;
+    let customerType: CustomerDirectoryRow["customerType"] = "INHOUSE";
+    if (appId) customerType = "LINKED";
+    else if (origin === "APP") customerType = "APP";
     return {
       id: c.id,
       first_name: c.first_name,
@@ -329,6 +359,9 @@ export async function getCustomersDirectory(search?: string): Promise<{
       totalSpent: stats?.totalSpent ?? 0,
       visitCount: stats?.visitCount ?? 0,
       lastVisitAt: stats?.lastVisitAt ?? null,
+      customerType,
+      customerOrigin: origin ?? null,
+      appCustomerId: appId,
     };
   });
 
@@ -452,7 +485,9 @@ export async function getCustomers(search?: string) {
 
   let query = supabase
     .from("customers")
-    .select("id, first_name, last_name, phone, email, created_at, notes, tags")
+    .select(
+      "id, first_name, last_name, phone, email, created_at, notes, tags, customer_origin"
+    )
     .eq("organization_id", org.organizationId)
     .is("deleted_at", null)
     .order("created_at", { ascending: false })

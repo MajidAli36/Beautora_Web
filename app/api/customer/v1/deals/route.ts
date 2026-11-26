@@ -1,7 +1,8 @@
 import { jsonCached, jsonError, resolveCustomerAppRequest } from "@/lib/customer-apps/api";
 import { listAppDeals } from "@/lib/customer-apps/domain";
+import { resolveCustomerAppMediaUrl } from "@/lib/storage/customer-app-media";
 
-export const revalidate = 60;
+export const revalidate = 15;
 
 /** GET — published customer-app deals only. */
 export async function GET(request: Request) {
@@ -16,18 +17,19 @@ export async function GET(request: Request) {
     return true;
   });
 
-  return jsonCached({
-    deals: active.map((d) => ({
+  const mapped = await Promise.all(
+    active.map(async (d) => ({
       id: d.id,
       title: d.title,
       description: d.description,
       discountPercent: d.discount_percent,
       discountAmount: d.discount_amount,
-      imageUrl: d.image_url,
+      imageUrl: (await resolveCustomerAppMediaUrl(d.image_url)) ?? d.image_url,
       startsAt: d.starts_at,
       endsAt: d.ends_at,
       appProductId: d.app_product_id,
       serviceId: d.service_id,
-    })),
-  });
+    }))
+  );
+  return jsonCached({ deals: mapped });
 }

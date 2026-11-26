@@ -232,6 +232,55 @@ export async function setReelPublished(
   if (error) throw new Error(error.message);
 }
 
+export async function getReelById(
+  reelId: string,
+  customerAppId: string
+): Promise<CustomerAppReel | null> {
+  const admin = caAdmin();
+  const { data, error } = await admin
+    .from("customer_app_reels")
+    .select(
+      "id, customer_app_id, organization_id, title, caption, video_url, poster_url, product_id, service_id, sort_order, is_published, created_at"
+    )
+    .eq("id", reelId)
+    .eq("customer_app_id", customerAppId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return (data as CustomerAppReel) ?? null;
+}
+
+export async function updateReel(input: {
+  reelId: string;
+  customerAppId: string;
+  title?: string;
+  caption?: string;
+  videoUrl?: string;
+  posterUrl?: string | null;
+  isPublished?: boolean;
+}): Promise<CustomerAppReel> {
+  const admin = caAdmin();
+  const patch: Record<string, unknown> = {};
+  if (input.title !== undefined) patch.title = input.title.trim();
+  if (input.caption !== undefined) patch.caption = input.caption.trim();
+  if (input.videoUrl !== undefined) patch.video_url = input.videoUrl.trim();
+  if (input.posterUrl !== undefined) {
+    patch.poster_url = input.posterUrl?.trim() || null;
+  }
+  if (input.isPublished !== undefined) patch.is_published = input.isPublished;
+
+  const { data, error } = await admin
+    .from("customer_app_reels")
+    .update(patch)
+    .eq("id", input.reelId)
+    .eq("customer_app_id", input.customerAppId)
+    .select(
+      "id, customer_app_id, organization_id, title, caption, video_url, poster_url, product_id, service_id, sort_order, is_published, created_at"
+    )
+    .single();
+  if (error) throw new Error(error.message);
+  return data as CustomerAppReel;
+}
+
 export async function deleteReel(reelId: string, customerAppId: string): Promise<void> {
   const admin = caAdmin();
   const { error } = await admin
@@ -286,6 +335,11 @@ export async function awardLoyaltyPoints(input: {
   const phone = input.phone.replace(/[^\d+]/g, "");
   const current = await getLoyaltyBalance(input.customerAppId, phone);
   const balanceAfter = current.balance + input.delta;
+  if (balanceAfter < 0) {
+    throw new Error(
+      `Insufficient points (balance ${current.balance}, requested ${Math.abs(input.delta)}).`
+    );
+  }
   const { error } = await admin.from("customer_app_loyalty_ledger").insert({
     customer_app_id: input.customerAppId,
     organization_id: input.organizationId,

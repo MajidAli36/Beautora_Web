@@ -94,3 +94,24 @@ export function initials(name: string) {
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
+
+/** Mirror of server `calculateRequiredAdvance` — fixed amount wins over percent. */
+export function calculateRequiredAdvance(
+  serviceTotal: number,
+  settings?: {
+    booking_advance_amount?: number | null;
+    booking_advance_percent?: number | null;
+  } | null
+): number {
+  if (!settings) return 0;
+  const total = Math.max(0, Number(serviceTotal) || 0);
+  const fixed = Number(settings.booking_advance_amount ?? 0);
+  if (fixed > 0) {
+    return Math.round(Math.min(fixed, total || fixed) * 100) / 100;
+  }
+  const percent = Number(settings.booking_advance_percent ?? 0);
+  if (percent > 0 && total > 0) {
+    return Math.round((total * percent) / 100);
+  }
+  return 0;
+}

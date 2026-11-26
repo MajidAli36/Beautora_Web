@@ -48,16 +48,31 @@ import {
 } from "@/components/ui/table";
 import { TablePagination, usePagination } from "@/components/ui/table-pagination";
 
-type FilterKey = "all" | "new" | "returning" | "vip";
+type FilterKey = "all" | "new" | "returning" | "vip" | "inhouse" | "app" | "linked";
 type SortKey = "name" | "recent" | "spend";
 type SortDir = "asc" | "desc";
 
 const FILTERS: { key: FilterKey; label: string }[] = [
   { key: "all", label: "All" },
+  { key: "inhouse", label: "In-house" },
+  { key: "app", label: "App" },
+  { key: "linked", label: "Linked" },
   { key: "new", label: "New" },
   { key: "returning", label: "Returning" },
   { key: "vip", label: "VIP" },
 ];
+
+function typeBadgeClass(type: CustomerDirectoryRow["customerType"]) {
+  if (type === "APP") return "bg-sky-100 text-sky-800";
+  if (type === "LINKED") return "bg-emerald-100 text-emerald-800";
+  return "bg-stone-100 text-stone-700";
+}
+
+function typeBadgeLabel(type: CustomerDirectoryRow["customerType"]) {
+  if (type === "APP") return "App";
+  if (type === "LINKED") return "Linked";
+  return "In-house";
+}
 
 const PAGE_SIZES = [10, 25, 50];
 
@@ -65,6 +80,9 @@ function matchesFilter(c: CustomerDirectoryRow, filter: FilterKey) {
   const tags = (c.tags ?? []).map((t) => t.toLowerCase());
   const created = new Date(c.created_at);
   const days30 = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  if (filter === "inhouse") return c.customerType === "INHOUSE";
+  if (filter === "app") return c.customerType === "APP";
+  if (filter === "linked") return c.customerType === "LINKED";
   if (filter === "vip") return tags.some((t) => t === "vip");
   if (filter === "new")
     return tags.some((t) => t === "new") || created.getTime() >= days30;
@@ -352,6 +370,14 @@ export function CustomersDirectory({
                           >
                             {name}
                           </Link>
+                          <span
+                            className={cn(
+                              "mt-1 inline-flex w-fit rounded px-1.5 py-0.5 text-[10px] font-semibold",
+                              typeBadgeClass(customer.customerType)
+                            )}
+                          >
+                            {typeBadgeLabel(customer.customerType)}
+                          </span>
                         </div>
                       </TableCell>
                       <TableCell>

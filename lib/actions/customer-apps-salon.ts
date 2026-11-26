@@ -10,12 +10,14 @@ import {
   deleteReel,
   getLeaderboardRules,
   getLoyaltyRules,
+  getReelById,
   listOrgRetailProducts,
   listProductVisibility,
   listReelsForApp,
   setProductCatalogFeature,
   setProductVisibility,
   setReelPublished,
+  updateReel,
   upsertLeaderboardRules,
   upsertLoyaltyRules,
   type LeaderboardRules,
@@ -140,21 +142,55 @@ export async function getSalonCustomerAppDashboard() {
   const productVisibility: Record<string, boolean> = {};
   for (const [id, v] of visMap) productVisibility[id] = v;
 
+  const { resolveCustomerAppMediaUrl } = await import(
+    "@/lib/storage/customer-app-media"
+  );
+  const [appProductsView, appDealsView, reelsView, leaderboardTiersView] =
+    await Promise.all([
+      Promise.all(
+        appProducts.map(async (p) => ({
+          ...p,
+          image_url: (await resolveCustomerAppMediaUrl(p.image_url)) ?? p.image_url,
+        }))
+      ),
+      Promise.all(
+        appDeals.map(async (d) => ({
+          ...d,
+          image_url: (await resolveCustomerAppMediaUrl(d.image_url)) ?? d.image_url,
+        }))
+      ),
+      Promise.all(
+        reels.map(async (r) => ({
+          ...r,
+          video_url: (await resolveCustomerAppMediaUrl(r.video_url)) ?? r.video_url,
+          poster_url: (await resolveCustomerAppMediaUrl(r.poster_url)) ?? r.poster_url,
+        }))
+      ),
+      Promise.all(
+        leaderboardTiers.map(async (t) => ({
+          ...t,
+          /** Browser preview; `reward_image_url` stays the stored R2 path. */
+          reward_image_preview:
+            (await resolveCustomerAppMediaUrl(t.reward_image_url)) ?? "",
+        }))
+      ),
+    ]);
+
   return {
     app,
     config,
     checklist: readinessChecklist(config.draft),
     loyalty,
     leaderboard,
-    reels,
+    reels: reelsView,
     products,
     productVisibility,
     appCustomers,
     appBookings,
-    appProducts,
-    appDeals,
+    appProducts: appProductsView,
+    appDeals: appDealsView,
     pointTypes,
-    leaderboardTiers,
+    leaderboardTiers: leaderboardTiersView,
     pointsHistory,
     notifications,
     services: (servicesRes.data ?? []) as { id: string; name: string }[],
@@ -198,7 +234,12 @@ export async function salonPublishCustomerApp(): Promise<ActionResult> {
 async function syncFeatureOnDraftAndLive(
   customerAppId: string,
   actorUserId: string,
-  feature: "loyalty" | "leaderboard" | "product_catalog" | "notifications",
+  feature:
+    | "loyalty"
+    | "leaderboard"
+    | "product_catalog"
+    | "deals"
+    | "notifications",
   enabled: boolean,
   appStatus: string
 ) {
@@ -227,9 +268,57 @@ async function syncFeatureOnDraftAndLive(
   }
 }
 
+/** After catalog/rules change: enable features, notify mobile inbox, bust caches. */
+async function pushLiveCatalogUpdate(input: {
+  appId: string;
+  appSlug: string;
+  appStatus: string;
+  organizationId: string;
+  actorUserId: string;
+  features?: Array<
+    "loyalty" | "leaderboard" | "product_catalog" | "deals" | "notifications"
+  >;
+  notification?: {
+    title: string;
+    body: string;
+    kind?: "announcement" | "promo" | "rules" | "reminder";
+  };
+}) {
+  const features = [
+    ...(input.features ?? []),
+    "notifications" as const,
+  ];
+  for (const feature of [...new Set(features)]) {
+    await syncFeatureOnDraftAndLive(
+      input.appId,
+      input.actorUserId,
+      feature,
+      true,
+      input.appStatus
+    );
+  }
+  if (input.notification) {
+    const { notifyCustomerAppAudience } = await import(
+      "@/lib/customer-apps/notifications"
+    );
+    await notifyCustomerAppAudience({
+      customerAppId: input.appId,
+      organizationId: input.organizationId,
+      actorUserId: input.actorUserId,
+      title: input.notification.title,
+      body: input.notification.body,
+      kind: input.notification.kind,
+    });
+  }
+  const { invalidateCustomerAppPublishedCache } = await import(
+    "@/lib/customer-apps/service"
+  );
+  invalidateCustomerAppPublishedCache(input.appSlug);
+}
+
 export async function salonSaveLoyaltyRules(rules: LoyaltyRules): Promise<ActionResult> {
   try {
-    const { app, user } = await requireEnabledApp();
+    const { app, user, org } = await requireEnabledApp();
     await upsertLoyaltyRules(app.id, user.id, rules);
     await syncFeatureOnDraftAndLive(
       app.id,
@@ -238,6 +327,26 @@ export async function salonSaveLoyaltyRules(rules: LoyaltyRules): Promise<Action
       rules.enabled,
       app.status
     );
+    if (rules.enabled) {
+      await pushLiveCatalogUpdate({
+        appId: app.id,
+        appSlug: app.slug,
+        appStatus: app.status,
+        organizationId: org.organizationId,
+        actorUserId: user.id,
+        features: ["loyalty"],
+        notification: {
+          title: "Points rules updated",
+          body: "Your salon updated how you earn and redeem points. Open Rewards to see the latest rules.",
+          kind: "rules",
+        },
+      });
+    } else {
+      const { invalidateCustomerAppPublishedCache } = await import(
+        "@/lib/customer-apps/service"
+      );
+      invalidateCustomerAppPublishedCache(app.slug);
+    }
     revalidatePath("/customer-app");
     return { success: true };
   } catch (e) {
@@ -312,7 +421,7 @@ export async function salonSaveLeaderboardRules(
   rules: LeaderboardRules
 ): Promise<ActionResult> {
   try {
-    const { app, user } = await requireEnabledApp();
+    const { app, user, org } = await requireEnabledApp();
     await upsertLeaderboardRules(app.id, user.id, rules);
     await syncFeatureOnDraftAndLive(
       app.id,
@@ -321,6 +430,21 @@ export async function salonSaveLeaderboardRules(
       rules.enabled,
       app.status
     );
+    if (rules.enabled) {
+      await pushLiveCatalogUpdate({
+        appId: app.id,
+        appSlug: app.slug,
+        appStatus: app.status,
+        organizationId: org.organizationId,
+        actorUserId: user.id,
+        features: ["leaderboard"],
+        notification: {
+          title: "Leaderboard updated",
+          body: "Leaderboard rules changed. Open Rewards to see rankings and prizes.",
+          kind: "rules",
+        },
+      });
+    }
     revalidatePath("/customer-app");
     return { success: true };
   } catch (e) {
@@ -372,16 +496,29 @@ export async function salonAddReel(input: {
   try {
     const { app, org, user } = await requireEnabledApp();
     if (!input.videoUrl.trim()) return { error: "Video URL is required" };
+    const title = input.title || "Reel";
     await createReel({
       customerAppId: app.id,
       organizationId: org.organizationId,
       actorUserId: user.id,
-      title: input.title || "Reel",
+      title,
       caption: input.caption || "",
       videoUrl: input.videoUrl,
       posterUrl: input.posterUrl,
       productId: input.productId || null,
       isPublished: true,
+    });
+    await pushLiveCatalogUpdate({
+      appId: app.id,
+      appSlug: app.slug,
+      appStatus: app.status,
+      organizationId: org.organizationId,
+      actorUserId: user.id,
+      notification: {
+        title: "New reel dropped",
+        body: `${title} is ready to watch in Reels.`,
+        kind: "promo",
+      },
     });
     // Enable reels-style discovery via homepage sections if needed
     const config = await getAppConfigBundle(app.id);
@@ -413,6 +550,12 @@ export async function salonToggleReel(
   try {
     const { app } = await requireEnabledApp();
     await setReelPublished(reelId, app.id, isPublished);
+    if (app.slug) {
+      const { invalidateCustomerAppPublishedCache } = await import(
+        "@/lib/customer-apps/service"
+      );
+      invalidateCustomerAppPublishedCache(app.slug);
+    }
     revalidatePath("/customer-app");
     return { success: true };
   } catch (e) {
@@ -420,10 +563,121 @@ export async function salonToggleReel(
   }
 }
 
+/** Load one reel with playable signed URLs + raw storage paths for edit. */
+export async function salonGetReel(reelId: string): Promise<
+  ActionResult & {
+    reel?: {
+      id: string;
+      title: string;
+      caption: string;
+      isPublished: boolean;
+      videoPath: string;
+      posterPath: string;
+      videoUrl: string | null;
+      posterUrl: string | null;
+    };
+  }
+> {
+  try {
+    const { app } = await requireEnabledApp();
+    const reel = await getReelById(reelId, app.id);
+    if (!reel) return { error: "Reel not found" };
+    const { resolveCustomerAppMediaUrl } = await import(
+      "@/lib/storage/customer-app-media"
+    );
+    const [videoUrl, posterUrl] = await Promise.all([
+      resolveCustomerAppMediaUrl(reel.video_url),
+      resolveCustomerAppMediaUrl(reel.poster_url),
+    ]);
+    return {
+      success: true,
+      reel: {
+        id: reel.id,
+        title: reel.title || "",
+        caption: reel.caption || "",
+        isPublished: reel.is_published,
+        videoPath: reel.video_url || "",
+        posterPath: reel.poster_url || "",
+        videoUrl,
+        posterUrl,
+      },
+    };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Could not load reel" };
+  }
+}
+
+export async function salonUpdateReel(input: {
+  reelId: string;
+  title: string;
+  caption: string;
+  videoUrl?: string;
+  posterUrl?: string | null;
+  isPublished?: boolean;
+}): Promise<ActionResult> {
+  try {
+    const { app } = await requireEnabledApp();
+    if (!input.reelId) return { error: "Reel id required" };
+    const existing = await getReelById(input.reelId, app.id);
+    if (!existing) return { error: "Reel not found" };
+
+    const nextVideo = input.videoUrl?.trim() || existing.video_url;
+    if (!nextVideo) return { error: "Video is required" };
+    const nextPoster =
+      input.posterUrl === undefined
+        ? existing.poster_url
+        : input.posterUrl?.trim() || null;
+
+    const { deleteCustomerAppMedia } = await import(
+      "@/lib/storage/customer-app-media"
+    );
+    if (nextVideo !== existing.video_url) {
+      await deleteCustomerAppMedia(existing.video_url);
+    }
+    if ((nextPoster || "") !== (existing.poster_url || "")) {
+      await deleteCustomerAppMedia(existing.poster_url);
+    }
+
+    await updateReel({
+      reelId: input.reelId,
+      customerAppId: app.id,
+      title: input.title,
+      caption: input.caption,
+      videoUrl: nextVideo,
+      posterUrl: nextPoster,
+      isPublished: input.isPublished,
+    });
+
+    if (app.slug) {
+      const { invalidateCustomerAppPublishedCache } = await import(
+        "@/lib/customer-apps/service"
+      );
+      invalidateCustomerAppPublishedCache(app.slug);
+    }
+    revalidatePath("/customer-app");
+    return { success: true };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Could not update reel" };
+  }
+}
+
 export async function salonDeleteReel(reelId: string): Promise<ActionResult> {
   try {
     const { app } = await requireEnabledApp();
+    const reel = await getReelById(reelId, app.id);
+    if (reel) {
+      const { deleteCustomerAppMediaMany } = await import(
+        "@/lib/storage/customer-app-media"
+      );
+      await deleteCustomerAppMediaMany([reel.video_url, reel.poster_url]);
+    }
     await deleteReel(reelId, app.id);
+    if (app.slug) {
+      const { invalidateCustomerAppPublishedCache } = await import(
+        "@/lib/customer-apps/service"
+      );
+      invalidateCustomerAppPublishedCache(app.slug);
+    }
     revalidatePath("/customer-app");
     return { success: true };
   } catch (e) {
@@ -504,6 +758,29 @@ export async function salonLinkAppCustomer(
   }
 }
 
+/** Upload product/deal/reel media to R2; returns path to store + preview URL. */
+export async function salonUploadCustomerAppMedia(input: {
+  kind: "product" | "deal" | "reel-poster" | "reel-video" | "leaderboard-reward";
+  file: File;
+}): Promise<ActionResult & { path?: string; url?: string }> {
+  try {
+    const { app, org } = await requireEnabledApp();
+    const { uploadCustomerAppMediaFile } = await import(
+      "@/lib/storage/customer-app-media"
+    );
+    const res = await uploadCustomerAppMediaFile({
+      organizationId: org.organizationId,
+      customerAppId: app.id,
+      kind: input.kind,
+      file: input.file,
+    });
+    if (res.error || !res.data) return { error: res.error || "Upload failed" };
+    return { success: true, path: res.data.path, url: res.data.url };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Upload failed" };
+  }
+}
+
 export async function salonCreateAppProduct(input: {
   title: string;
   description?: string;
@@ -512,12 +789,27 @@ export async function salonCreateAppProduct(input: {
   posProductId?: string | null;
 }): Promise<ActionResult> {
   try {
-    const { app, org } = await requireEnabledApp();
+    const { app, org, user } = await requireEnabledApp();
     const { createAppProduct } = await import("@/lib/customer-apps/domain");
-    await createAppProduct({
+    const product = await createAppProduct({
       customerAppId: app.id,
       organizationId: org.organizationId,
       ...input,
+    });
+    await pushLiveCatalogUpdate({
+      appId: app.id,
+      appSlug: app.slug,
+      appStatus: app.status,
+      organizationId: org.organizationId,
+      actorUserId: user.id,
+      features: ["product_catalog"],
+      notification: {
+        title: "New product in the app",
+        body: `${product.title} is now in the shop${
+          product.price > 0 ? ` · ${product.price}` : ""
+        }. Open Shop to browse.`,
+        kind: "promo",
+      },
     });
     revalidatePath("/customer-app");
     return { success: true };
@@ -544,8 +836,24 @@ export async function salonToggleAppProduct(
 export async function salonDeleteAppProduct(productId: string): Promise<ActionResult> {
   try {
     const { app } = await requireEnabledApp();
-    const { deleteAppProduct } = await import("@/lib/customer-apps/domain");
+    const { deleteAppProduct, listAppProducts } = await import(
+      "@/lib/customer-apps/domain"
+    );
+    const products = await listAppProducts(app.id);
+    const product = products.find((p) => p.id === productId);
+    if (product?.image_url) {
+      const { deleteCustomerAppMedia } = await import(
+        "@/lib/storage/customer-app-media"
+      );
+      await deleteCustomerAppMedia(product.image_url);
+    }
     await deleteAppProduct(productId, app.id);
+    if (app.slug) {
+      const { invalidateCustomerAppPublishedCache } = await import(
+        "@/lib/customer-apps/service"
+      );
+      invalidateCustomerAppPublishedCache(app.slug);
+    }
     revalidatePath("/customer-app");
     return { success: true };
   } catch (e) {
@@ -566,13 +874,39 @@ export async function salonCreateAppDeal(input: {
   isPublished?: boolean;
 }): Promise<ActionResult> {
   try {
-    const { app, org } = await requireEnabledApp();
+    const { app, org, user } = await requireEnabledApp();
     const { createAppDeal } = await import("@/lib/customer-apps/domain");
-    await createAppDeal({
+    const deal = await createAppDeal({
       customerAppId: app.id,
       organizationId: org.organizationId,
       ...input,
     });
+    if (deal.is_published) {
+      const discount =
+        deal.discount_percent != null
+          ? ` · ${deal.discount_percent}% off`
+          : deal.discount_amount != null
+            ? ` · save ${deal.discount_amount}`
+            : "";
+      await pushLiveCatalogUpdate({
+        appId: app.id,
+        appSlug: app.slug,
+        appStatus: app.status,
+        organizationId: org.organizationId,
+        actorUserId: user.id,
+        features: ["deals"],
+        notification: {
+          title: "New deal available",
+          body: `${deal.title}${discount}. Open Shop to claim it.`,
+          kind: "promo",
+        },
+      });
+    } else {
+      const { invalidateCustomerAppPublishedCache } = await import(
+        "@/lib/customer-apps/service"
+      );
+      invalidateCustomerAppPublishedCache(app.slug);
+    }
     revalidatePath("/customer-app");
     return { success: true };
   } catch (e) {
@@ -585,9 +919,33 @@ export async function salonToggleAppDeal(
   isPublished: boolean
 ): Promise<ActionResult> {
   try {
-    const { app } = await requireEnabledApp();
-    const { updateAppDeal } = await import("@/lib/customer-apps/domain");
+    const { app, org, user } = await requireEnabledApp();
+    const { updateAppDeal, listAppDeals } = await import(
+      "@/lib/customer-apps/domain"
+    );
     await updateAppDeal(dealId, app.id, { is_published: isPublished });
+    if (isPublished) {
+      const deals = await listAppDeals(app.id);
+      const deal = deals.find((d) => d.id === dealId);
+      await pushLiveCatalogUpdate({
+        appId: app.id,
+        appSlug: app.slug,
+        appStatus: app.status,
+        organizationId: org.organizationId,
+        actorUserId: user.id,
+        features: ["deals"],
+        notification: {
+          title: "Deal is live",
+          body: `${deal?.title || "A deal"} is now available in the app shop.`,
+          kind: "promo",
+        },
+      });
+    } else {
+      const { invalidateCustomerAppPublishedCache } = await import(
+        "@/lib/customer-apps/service"
+      );
+      invalidateCustomerAppPublishedCache(app.slug);
+    }
     revalidatePath("/customer-app");
     return { success: true };
   } catch (e) {
@@ -598,8 +956,24 @@ export async function salonToggleAppDeal(
 export async function salonDeleteAppDeal(dealId: string): Promise<ActionResult> {
   try {
     const { app } = await requireEnabledApp();
-    const { deleteAppDeal } = await import("@/lib/customer-apps/domain");
+    const { deleteAppDeal, listAppDeals } = await import(
+      "@/lib/customer-apps/domain"
+    );
+    const deals = await listAppDeals(app.id);
+    const deal = deals.find((d) => d.id === dealId);
+    if (deal?.image_url) {
+      const { deleteCustomerAppMedia } = await import(
+        "@/lib/storage/customer-app-media"
+      );
+      await deleteCustomerAppMedia(deal.image_url);
+    }
     await deleteAppDeal(dealId, app.id);
+    if (app.slug) {
+      const { invalidateCustomerAppPublishedCache } = await import(
+        "@/lib/customer-apps/service"
+      );
+      invalidateCustomerAppPublishedCache(app.slug);
+    }
     revalidatePath("/customer-app");
     return { success: true };
   } catch (e) {
@@ -616,9 +990,22 @@ export async function salonCreatePointType(input: {
   earnHint?: string;
 }): Promise<ActionResult> {
   try {
-    const { app } = await requireEnabledApp();
+    const { app, org, user } = await requireEnabledApp();
     const { createPointType } = await import("@/lib/customer-apps/domain");
     await createPointType({ customerAppId: app.id, ...input });
+    await pushLiveCatalogUpdate({
+      appId: app.id,
+      appSlug: app.slug,
+      appStatus: app.status,
+      organizationId: org.organizationId,
+      actorUserId: user.id,
+      features: ["loyalty"],
+      notification: {
+        title: "New points type",
+        body: `${input.name || "A new point type"} was added. Check Rewards for how to earn it.`,
+        kind: "rules",
+      },
+    });
     revalidatePath("/customer-app");
     return { success: true };
   } catch (e) {
@@ -672,8 +1059,21 @@ export async function salonSaveLeaderboardTier(input: {
 }): Promise<ActionResult> {
   try {
     const { app } = await requireEnabledApp();
-    const { upsertLeaderboardTier } = await import("@/lib/customer-apps/domain");
+    const { listLeaderboardTiers, upsertLeaderboardTier } = await import(
+      "@/lib/customer-apps/domain"
+    );
+    const { deleteCustomerAppMedia } = await import(
+      "@/lib/storage/customer-app-media"
+    );
+    const existing = (await listLeaderboardTiers(app.id)).find(
+      (t) => t.rank === input.rank
+    );
+    const nextImage = input.rewardImageUrl?.trim() || null;
+    const prevImage = existing?.reward_image_url || null;
     await upsertLeaderboardTier({ customerAppId: app.id, ...input });
+    if ((nextImage || "") !== (prevImage || "")) {
+      await deleteCustomerAppMedia(prevImage);
+    }
     revalidatePath("/customer-app");
     return { success: true };
   } catch (e) {

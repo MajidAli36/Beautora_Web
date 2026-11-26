@@ -786,7 +786,7 @@ export async function getPosCatalog() {
   const supabase = await createClient();
 
   // Cap catalog payloads; customers are recent-only — search via searchPosCustomers.
-  const [services, products, packages, customers, staff] = await Promise.all([
+  const [services, products, packages, staff] = await Promise.all([
     supabase
       .from("services")
       .select("id, name, price, duration_minutes")
@@ -813,13 +813,6 @@ export async function getPosCatalog() {
       .order("name")
       .limit(200),
     supabase
-      .from("customers")
-      .select("id, first_name, last_name, phone")
-      .eq("organization_id", org.organizationId)
-      .is("deleted_at", null)
-      .order("created_at", { ascending: false })
-      .limit(40),
-    supabase
       .from("staff")
       .select("id, full_name")
       .eq("organization_id", org.organizationId)
@@ -829,103 +822,70 @@ export async function getPosCatalog() {
       .limit(100),
   ]);
 
+  const { listRecentStoreCustomers } = await import(
+    "@/lib/customers/store-customers"
+  );
+  const customers = await listRecentStoreCustomers(org.organizationId, 40);
+
   return {
     services: services.data ?? [],
     products: (products.data ?? []).filter((p) =>
       isSellableProductKind((p as { product_kind?: ProductKind }).product_kind)
     ),
     packages: packages.data ?? [],
-    customers: customers.data ?? [],
+    customers,
     staff: staff.data ?? [],
   };
 }
 
-type PosCustomerOption = {
+export type PosCustomerOption = {
   id: string;
   first_name: string;
   last_name: string | null;
   phone: string | null;
+  customerType?: "INHOUSE" | "APP" | "LINKED";
+  appCustomerId?: string | null;
+  userCode?: string | null;
+  username?: string | null;
 };
 
-/** POS customer typeahead — lean columns, capped results. */
+/** POS customer typeahead — in-house CRM + app members for this store. */
 export async function searchPosCustomers(search: string): Promise<PosCustomerOption[]> {
   const org = await requireOrganization();
   const q = search.trim();
   if (q.length < 1) return [];
-
-  const supabase = await createClient();
-  const {
-    normalizeBookingPhone,
-    phoneLookupVariants,
-  } = await import("@/lib/customers/ensure-from-booking");
-
-  const safe = q.replace(/[%_]/g, " ").replace(/\s+/g, " ").trim();
-  if (!safe) return [];
-
-  const words = safe.split(" ").filter((w) => w.length > 0);
-  const byId = new Map<string, PosCustomerOption>();
-
-  const merge = (rows: PosCustomerOption[] | null | undefined) => {
-    for (const row of rows ?? []) byId.set(row.id, row);
-  };
-
-  const base = () =>
-    supabase
-      .from("customers")
-      .select("id, first_name, last_name, phone")
-      .eq("organization_id", org.organizationId)
-      .is("deleted_at", null)
-      .order("created_at", { ascending: false })
-      .limit(25);
-
-  // Prefer column filters over `.or()` — more reliable with spaces / phones.
-  const searches = [
-    base().ilike("first_name", `%${safe}%`),
-    base().ilike("last_name", `%${safe}%`),
-    base().ilike("phone", `%${safe}%`),
-  ];
-
-  // "Murad Ali" → first_name ~ Murad AND last_name ~ Ali
-  if (words.length >= 2) {
-    const first = words[0];
-    const last = words.slice(1).join(" ");
-    searches.push(
-      base().ilike("first_name", `%${first}%`).ilike("last_name", `%${last}%`)
-    );
-  }
-
-  const normalized = normalizeBookingPhone(q);
-  if (normalized) {
-    for (const variant of phoneLookupVariants(normalized)) {
-      if (!variant) continue;
-      searches.push(base().eq("phone", variant));
-      searches.push(base().ilike("phone", `%${variant}%`));
-    }
-  }
-
-  const results = await Promise.all(searches);
-  for (const res of results) {
-    if (!("error" in res) || !res.error) {
-      merge((res.data ?? null) as PosCustomerOption[] | null);
-    }
-  }
-
-  return [...byId.values()].slice(0, 25);
+  const { searchStoreCustomers } = await import("@/lib/customers/store-customers");
+  return searchStoreCustomers(org.organizationId, q, 25);
 }
 
-/** Lean customer row for POS picker after inline create. */
+/**
+ * Resolve POS picker selection.
+ * App-only members use provisional id `app:{uuid}` until linked to CRM.
+ */
+export async function resolvePosCustomerSelection(
+  selectionId: string
+): Promise<PosCustomerOption | null> {
+  const org = await requireOrganization();
+  if (!selectionId) return null;
+  const { resolveStoreCustomerSelection } = await import(
+    "@/lib/customers/store-customers"
+  );
+  return resolveStoreCustomerSelection({
+    organizationId: org.organizationId,
+    selectionId,
+  });
+}
+
+/** Lean customer row for POS picker after inline create / resolve. */
 export async function getPosCustomerOption(customerId: string) {
   const org = await requireOrganization();
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("customers")
-    .select("id, first_name, last_name, phone")
-    .eq("id", customerId)
-    .eq("organization_id", org.organizationId)
-    .is("deleted_at", null)
-    .maybeSingle();
-  if (error) throw new Error(error.message);
-  return data;
+  const { resolveStoreCustomerSelection } = await import(
+    "@/lib/customers/store-customers"
+  );
+  return resolveStoreCustomerSelection({
+    organizationId: org.organizationId,
+    selectionId: customerId,
+  });
 }
 
 /** Products that can be attached to a service recipe (in-house or both). */

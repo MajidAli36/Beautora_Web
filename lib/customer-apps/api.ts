@@ -1,17 +1,36 @@
 import { NextResponse } from "next/server";
+import { customerApiCorsHeaders } from "@/lib/customer-apps/cors";
 import { resolvePublishedAppContext } from "@/lib/customer-apps/service";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-export function jsonError(message: string, status: number) {
-  return NextResponse.json({ error: message }, { status });
+function mergeHeaders(
+  base: HeadersInit | undefined,
+  request?: Request
+): HeadersInit {
+  if (!request) return base || {};
+  return { ...(base || {}), ...customerApiCorsHeaders(request) };
+}
+
+export function jsonError(message: string, status: number, request?: Request) {
+  return NextResponse.json(
+    { error: message },
+    { status, headers: mergeHeaders(undefined, request) }
+  );
 }
 
 /** Short-lived edge/CDN cache for published catalog endpoints. */
-export function jsonCached(data: unknown, maxAgeSeconds = 60) {
+export function jsonCached(
+  data: unknown,
+  maxAgeSeconds = 60,
+  request?: Request
+) {
   return NextResponse.json(data, {
-    headers: {
-      "Cache-Control": `public, s-maxage=${maxAgeSeconds}, stale-while-revalidate=${maxAgeSeconds * 2}`,
-    },
+    headers: mergeHeaders(
+      {
+        "Cache-Control": `public, s-maxage=${maxAgeSeconds}, stale-while-revalidate=${maxAgeSeconds * 2}`,
+      },
+      request
+    ),
   });
 }
 
@@ -45,7 +64,7 @@ export async function listScopedSalons(organizationIds: string[]) {
   const { data } = await admin
     .from("organizations")
     .select(
-      "id, name, slug, city, address, phone, tagline, public_booking_enabled, logo_path"
+      "id, name, slug, city, address, phone, tagline, public_booking_enabled, logo_path, booking_advance_amount, booking_advance_percent, booking_payment_instructions"
     )
     .in("id", organizationIds)
     .eq("public_booking_enabled", true);

@@ -1,11 +1,14 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Tabs } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApp } from "../../src/context/AppContext";
 
 export default function TabsLayout() {
   const { theme, bundle } = useApp();
+  const insets = useSafeAreaInsets();
   const features = bundle?.config.settings.features ?? {};
   const brand = bundle?.config.settings.branding.appName || "Home";
+  const bottom = Math.max(insets.bottom, 8);
 
   return (
     <Tabs
@@ -20,8 +23,8 @@ export default function TabsLayout() {
         tabBarStyle: {
           backgroundColor: theme.card,
           borderTopColor: theme.border,
-          height: 62,
-          paddingBottom: 8,
+          height: 54 + bottom,
+          paddingBottom: bottom,
           paddingTop: 6,
         },
       }}
@@ -32,7 +35,7 @@ export default function TabsLayout() {
           title: brand,
           tabBarLabel: "Home",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="home" size={size} color={color} />
+            <Ionicons name="home" size={size} color={color as string} />
           ),
         }}
       />
@@ -41,7 +44,7 @@ export default function TabsLayout() {
         options={{
           title: "Shop",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="bag-handle" size={size} color={color} />
+            <Ionicons name="bag-handle" size={size} color={color as string} />
           ),
         }}
       />
@@ -51,7 +54,7 @@ export default function TabsLayout() {
           title: "Rewards",
           href: features.loyalty || features.leaderboard ? undefined : null,
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="gift" size={size} color={color} />
+            <Ionicons name="gift" size={size} color={color as string} />
           ),
         }}
       />
@@ -60,7 +63,7 @@ export default function TabsLayout() {
         options={{
           title: "More",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="menu" size={size} color={color} />
+            <Ionicons name="menu" size={size} color={color as string} />
           ),
         }}
       />

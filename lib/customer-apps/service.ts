@@ -200,6 +200,21 @@ async function ensureUniqueSlug(admin: Admin, base: string, excludeId?: string) 
   return `${slug}-${Date.now().toString(36)}`;
 }
 
+/** Exact slug for admin-provided values — fails if taken (no silent suffix). */
+async function claimExactSlug(
+  admin: Admin,
+  raw: string,
+  excludeId?: string
+): Promise<string> {
+  const slug = slugifyAppSlug(raw);
+  if (slug.length < 2) throw new Error("Slug must be at least 2 characters");
+  let q = admin.from("customer_apps").select("id").eq("slug", slug).limit(1);
+  if (excludeId) q = q.neq("id", excludeId);
+  const { data } = await q.maybeSingle();
+  if (data) throw new Error(`Slug "${slug}" is already in use`);
+  return slug;
+}
+
 /** Super Admin: first-time enable creates app + draft config + default features. */
 export async function enableCustomerAppForOrg(input: {
   organizationId: string;
@@ -243,7 +258,10 @@ export async function enableCustomerAppForOrg(input: {
     orgName: org.name,
     appName: input.appName,
   });
-  const slug = await ensureUniqueSlug(admin, input.slug ?? org.slug ?? org.name);
+  // Slug is locked from the store identity at enable time (not editable in admin UI).
+  const slug = input.slug?.trim()
+    ? await claimExactSlug(admin, input.slug)
+    : await ensureUniqueSlug(admin, org.slug || org.name);
 
   const { data: app, error } = await admin
     .from("customer_apps")
@@ -376,6 +394,72 @@ export async function setCustomerAppStatus(input: {
     status: input.status,
   });
   if (existing?.slug) invalidateCustomerAppPublishedCache(existing.slug);
+}
+
+export type PublishedStoreSummary = {
+  slug: string;
+  displayName: string;
+  organizationName: string;
+  city: string | null;
+  shortDescription: string;
+  logoUrl: string | null;
+  primaryColor: string | null;
+  accentColor: string | null;
+};
+
+/**
+ * Public directory of published customer apps for the multi-store mobile client.
+ * No slug required — branding snippets only.
+ */
+export async function listPublishedCustomerStores(): Promise<PublishedStoreSummary[]> {
+  const admin = caAdmin();
+  const { data: apps, error } = await admin
+    .from("customer_apps")
+    .select("id, organization_id, slug, display_name, status")
+    .eq("status", "published")
+    .order("display_name", { ascending: true });
+  if (error) throw new Error(error.message);
+  if (!apps?.length) return [];
+
+  const orgIds = [...new Set(apps.map((a) => a.organization_id))];
+  const appIds = apps.map((a) => a.id);
+
+  const [{ data: orgs }, { data: configs }] = await Promise.all([
+    admin.from("organizations").select("id, name, city").in("id", orgIds),
+    admin
+      .from("customer_app_configs")
+      .select("customer_app_id, published")
+      .in("customer_app_id", appIds),
+  ]);
+
+  const orgMap = new Map((orgs ?? []).map((o) => [o.id, o]));
+  const cfgMap = new Map(
+    (configs ?? []).map((c) => [c.customer_app_id, c.published])
+  );
+
+  const rows: PublishedStoreSummary[] = [];
+  for (const app of apps) {
+    const published = cfgMap.get(app.id);
+    if (!published) continue;
+    const settings = asSettings(published);
+    const org = orgMap.get(app.organization_id);
+    rows.push({
+      slug: app.slug,
+      displayName:
+        app.display_name ||
+        settings.branding.appName ||
+        settings.branding.salonDisplayName ||
+        org?.name ||
+        app.slug,
+      organizationName: org?.name ?? "",
+      city: org?.city ?? null,
+      shortDescription: settings.branding.shortDescription || "",
+      logoUrl: settings.branding.logoUrl || settings.branding.iconUrl || null,
+      primaryColor: settings.branding.primaryColor || null,
+      accentColor: settings.branding.accentColor || null,
+    });
+  }
+  return rows;
 }
 
 type PublishedAppContext =

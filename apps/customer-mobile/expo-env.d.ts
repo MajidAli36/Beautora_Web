@@ -1,3 +1,3 @@
 /// <reference types="expo/types" />
 
-// NOTE: This file is auto-managed by Expo in some setups; keep the reference.
+// NOTE: This file should not be edited and should be in your git ignore

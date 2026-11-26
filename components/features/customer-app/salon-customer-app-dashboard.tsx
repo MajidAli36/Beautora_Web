@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { PaginatedList } from "@/components/ui/table-pagination";
+import { CustomerAppMediaField } from "@/components/features/customer-app/customer-app-media-field";
 import {
   salonAddReel,
   salonCreateAppDeal,
@@ -16,6 +17,7 @@ import {
   salonDeleteAppProduct,
   salonDeletePointType,
   salonDeleteReel,
+  salonGetReel,
   salonGrantTestPoints,
   salonPublishCustomerApp,
   salonSaveCustomerAppDraft,
@@ -29,6 +31,7 @@ import {
   salonToggleNotification,
   salonToggleReel,
   salonUpdatePointType,
+  salonUpdateReel,
   salonUpsertAppCustomer,
 } from "@/lib/actions/customer-apps-salon";
 import type { CustomerAppNotification } from "@/lib/customer-apps/notifications";
@@ -45,6 +48,7 @@ import type {
   LeaderboardRules,
   LoyaltyRules,
 } from "@/lib/customer-apps/engagement";
+import { buildLoyaltyRulesPreview } from "@/lib/customer-apps/loyalty-math";
 import type { CustomerAppRow, CustomerAppSettings } from "@/lib/customer-apps/types";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -72,6 +76,111 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "reels", label: "Reels" },
 ];
 
+/** One-tap loyalty setups for salon owners. */
+const LOYALTY_PRESETS: {
+  id: string;
+  label: string;
+  blurb: string;
+  patch: Partial<LoyaltyRules>;
+}[] = [
+  {
+    id: "starter",
+    label: "Starter",
+    blurb: "Easy first rewards",
+    patch: {
+      enabled: true,
+      points_per_currency: 1,
+      points_per_completed_booking: 10,
+      points_per_product_purchase: 5,
+      welcome_bonus_points: 50,
+      min_redeem_points: 100,
+      redeem_points_per_currency: 100,
+      rules_note: "Earn points on visits and purchases. Redeem at the salon desk.",
+    },
+  },
+  {
+    id: "popular",
+    label: "Popular",
+    blurb: "Balanced earn & redeem",
+    patch: {
+      enabled: true,
+      points_per_currency: 1,
+      points_per_completed_booking: 25,
+      points_per_product_purchase: 15,
+      welcome_bonus_points: 100,
+      min_redeem_points: 100,
+      redeem_points_per_currency: 100,
+      rules_note: "Earn on every visit and product. Welcome bonus when you join.",
+    },
+  },
+  {
+    id: "generous",
+    label: "Generous",
+    blurb: "Faster rewards",
+    patch: {
+      enabled: true,
+      points_per_currency: 2,
+      points_per_completed_booking: 50,
+      points_per_product_purchase: 25,
+      welcome_bonus_points: 200,
+      min_redeem_points: 50,
+      redeem_points_per_currency: 50,
+      rules_note: "Double points on spending. Redeem sooner with lower minimums.",
+    },
+  },
+];
+
+const POINT_TYPE_PRESETS: {
+  code: string;
+  name: string;
+  earnHint: string;
+  color: string;
+}[] = [
+  {
+    code: "visit",
+    name: "Visit points",
+    earnHint: "Earn on completed bookings and product purchases",
+    color: "#0F766E",
+  },
+  {
+    code: "referral",
+    name: "Referral",
+    earnHint: "Invite a friend who books with us",
+    color: "#2563EB",
+  },
+  {
+    code: "birthday",
+    name: "Birthday",
+    earnHint: "Bonus during your birthday month",
+    color: "#DB2777",
+  },
+  {
+    code: "review",
+    name: "Review bonus",
+    earnHint: "Leave a review after your visit",
+    color: "#D97706",
+  },
+  {
+    code: "vip",
+    name: "VIP bonus",
+    earnHint: "Extra points for loyalty members",
+    color: "#7C3AED",
+  },
+];
+
+const GRANT_QUICK_AMOUNTS = [10, 50, 100, 250, 500];
+
+function slugifyPointCode(name: string): string {
+  return (
+    name
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 24) || "points"
+  );
+}
+
 export function SalonCustomerAppDashboard(props: {
   app: CustomerAppRow | null;
   initialDraft: CustomerAppSettings | null;
@@ -84,7 +193,7 @@ export function SalonCustomerAppDashboard(props: {
   appProducts: AppProduct[];
   appDeals: AppDeal[];
   pointTypes: PointType[];
-  leaderboardTiers: LeaderboardTier[];
+  leaderboardTiers: (LeaderboardTier & { reward_image_preview?: string })[];
   pointsHistory: {
     id: string;
     delta_points: number;
@@ -123,12 +232,19 @@ export function SalonCustomerAppDashboard(props: {
   const [leaderboard, setLeaderboard] = useState(initialLeaderboard);
 
   const [custForm, setCustForm] = useState({ firstName: "", lastName: "", phone: "", email: "" });
-  const [prodForm, setProdForm] = useState({ title: "", description: "", price: "0", imageUrl: "" });
+  const [prodForm, setProdForm] = useState({
+    title: "",
+    description: "",
+    price: "0",
+    imagePath: "",
+    imagePreview: "",
+  });
   const [dealForm, setDealForm] = useState({
     title: "",
     description: "",
     discountPercent: "10",
-    imageUrl: "",
+    imagePath: "",
+    imagePreview: "",
   });
   const [pointForm, setPointForm] = useState({
     code: "",
@@ -140,17 +256,120 @@ export function SalonCustomerAppDashboard(props: {
   const [reelForm, setReelForm] = useState({
     title: "",
     caption: "",
-    videoUrl: "",
-    posterUrl: "",
+    videoPath: "",
+    videoPreview: "",
+    posterPath: "",
+    posterPreview: "",
   });
+  const [editingReelId, setEditingReelId] = useState<string | null>(null);
+  const [editReelForm, setEditReelForm] = useState({
+    title: "",
+    caption: "",
+    isPublished: true,
+    videoPath: "",
+    videoPreview: "",
+    posterPath: "",
+    posterPreview: "",
+  });
+
+  function resetReelForm() {
+    setReelForm({
+      title: "",
+      caption: "",
+      videoPath: "",
+      videoPreview: "",
+      posterPath: "",
+      posterPreview: "",
+    });
+  }
+
+  function closeReelEditor() {
+    setEditingReelId(null);
+    setEditReelForm({
+      title: "",
+      caption: "",
+      isPublished: true,
+      videoPath: "",
+      videoPreview: "",
+      posterPath: "",
+      posterPreview: "",
+    });
+  }
+
+  function openReelEditor(reelId: string) {
+    start(async () => {
+      const res = await salonGetReel(reelId);
+      if (res.error || !res.reel) {
+        toast.error(res.error || "Could not open reel");
+        return;
+      }
+      const r = res.reel;
+      setEditingReelId(r.id);
+      setEditReelForm({
+        title: r.title,
+        caption: r.caption,
+        isPublished: r.isPublished,
+        videoPath: r.videoPath,
+        videoPreview: r.videoUrl || "",
+        posterPath: r.posterPath,
+        posterPreview: r.posterUrl || "",
+      });
+    });
+  }
   const [notifForm, setNotifForm] = useState({
     title: "",
     body: "",
     kind: "announcement" as CustomerAppNotification["kind"],
   });
-  const [tierEdits, setTierEdits] = useState<Record<number, LeaderboardTier>>(
-    Object.fromEntries(leaderboardTiers.map((t) => [t.rank, t]))
+  type TierEdit = LeaderboardTier & { reward_image_preview: string };
+  const [tierEdits, setTierEdits] = useState<Record<number, TierEdit>>(
+    Object.fromEntries(
+      leaderboardTiers.map((t) => [
+        t.rank,
+        {
+          ...t,
+          reward_image_preview: t.reward_image_preview || "",
+        },
+      ])
+    )
   );
+
+  function emptyTier(rank: number): TierEdit {
+    return {
+      id: "",
+      customer_app_id: app?.id || "",
+      rank,
+      title: `${rank === 1 ? "1st" : rank === 2 ? "2nd" : "3rd"} place`,
+      description: "",
+      reward_kind: "custom",
+      reward_image_url: null,
+      reward_image_preview: "",
+      service_id: null,
+      app_product_id: null,
+      custom_reward_label:
+        rank === 1 ? "Champion reward" : rank === 2 ? "Silver reward" : "Bronze reward",
+    };
+  }
+
+  function patchTier(rank: number, patch: Partial<TierEdit>) {
+    setTierEdits((prev) => {
+      const base =
+        prev[rank] ||
+        leaderboardTiers.find((t) => t.rank === rank) ||
+        emptyTier(rank);
+      return {
+        ...prev,
+        [rank]: {
+          ...base,
+          reward_image_preview:
+            "reward_image_preview" in base
+              ? (base as TierEdit).reward_image_preview || ""
+              : "",
+          ...patch,
+        },
+      };
+    });
+  }
 
   if (!app || !draft) {
     return (
@@ -303,8 +522,9 @@ export function SalonCustomerAppDashboard(props: {
       {tab === "customers" && (
         <section className="space-y-4 rounded-lg border p-4">
           <p className="text-sm text-muted-foreground">
-            App customers are separate from salon POS CRM. You can optionally link a salon
-            customer later.
+            App members register in the mobile app. They stay here as App customers, and also
+            appear in POS with type badges (App / Linked). SaaS Customers directory shows
+            in-house CRM profiles; Linked means the same person is connected both ways.
           </p>
           <div className="grid gap-2 sm:grid-cols-4">
             <Input
@@ -366,7 +586,15 @@ export function SalonCustomerAppDashboard(props: {
                       </td>
                       <td className="px-3 py-2">{c.phone}</td>
                       <td className="px-3 py-2 text-xs text-muted-foreground">
-                        {c.salon_customer_id ? "Linked" : "Not linked"}
+                        {c.salon_customer_id ? (
+                          <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                            Linked · POS ready
+                          </span>
+                        ) : (
+                          <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800">
+                            App only
+                          </span>
+                        )}
                       </td>
                     </tr>
                   ))
@@ -419,430 +647,790 @@ export function SalonCustomerAppDashboard(props: {
       )}
 
       {tab === "products" && (
-        <section className="space-y-4 rounded-lg border p-4">
-          <p className="text-sm text-muted-foreground">
-            App catalog is separate from Marketplace and from raw POS inventory. Optionally
-            leave POS link empty for app-only items.
-          </p>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Input
-              placeholder="Title *"
-              value={prodForm.title}
-              onChange={(e) => setProdForm({ ...prodForm, title: e.target.value })}
-            />
-            <Input
-              placeholder="Price"
-              type="number"
-              value={prodForm.price}
-              onChange={(e) => setProdForm({ ...prodForm, price: e.target.value })}
-            />
-            <Input
-              placeholder="Image URL"
-              value={prodForm.imageUrl}
-              onChange={(e) => setProdForm({ ...prodForm, imageUrl: e.target.value })}
-            />
-            <Input
-              placeholder="Description"
-              value={prodForm.description}
-              onChange={(e) => setProdForm({ ...prodForm, description: e.target.value })}
-            />
-          </div>
-          <Button
-            disabled={pending || !prodForm.title.trim()}
-            onClick={() =>
-              run(async () => {
-                const res = await salonCreateAppProduct({
-                  title: prodForm.title,
-                  description: prodForm.description,
-                  price: Number(prodForm.price) || 0,
-                  imageUrl: prodForm.imageUrl,
-                });
-                if (!res.error) {
-                  setProdForm({ title: "", description: "", price: "0", imageUrl: "" });
+        <section className="space-y-6">
+          <div className="space-y-4 rounded-lg border p-4">
+            <div>
+              <h3 className="font-semibold">Add app product</h3>
+              <p className="text-sm text-muted-foreground">
+                App catalog is separate from Marketplace and POS inventory. Upload a product
+                image with the control below.
+              </p>
+            </div>
+            <div className="grid gap-4 lg:grid-cols-[180px_1fr]">
+              <CustomerAppMediaField
+                kind="product"
+                label="Product image"
+                valuePath={prodForm.imagePath}
+                previewUrl={prodForm.imagePreview}
+                disabled={pending}
+                onChange={({ path, previewUrl }) =>
+                  setProdForm((f) => ({
+                    ...f,
+                    imagePath: path,
+                    imagePreview: previewUrl,
+                  }))
                 }
-                return res;
-              }, "App product added")
-            }
-          >
-            Add app product
-          </Button>
-          <div className="space-y-2">
-            {appProducts.map((p) => (
-              <div
-                key={p.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2"
-              >
-                <div>
-                  <p className="font-medium text-sm">
-                    {p.title} · {p.price}
-                    {!p.is_active ? " (hidden)" : ""}
-                  </p>
-                  <p className="text-xs text-muted-foreground">{p.description}</p>
-                </div>
-                <div className="flex gap-1">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={pending}
-                    onClick={() =>
-                      run(
-                        () => salonToggleAppProduct(p.id, !p.is_active),
-                        p.is_active ? "Hidden" : "Shown"
-                      )
-                    }
-                  >
-                    {p.is_active ? "Hide" : "Show"}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={pending}
-                    onClick={() => run(() => salonDeleteAppProduct(p.id), "Deleted")}
-                  >
-                    Delete
-                  </Button>
+              />
+              <div className="grid gap-2 sm:grid-cols-2 content-start">
+                <Field label="Title *">
+                  <Input
+                    placeholder="e.g. Argan hair oil"
+                    value={prodForm.title}
+                    onChange={(e) => setProdForm({ ...prodForm, title: e.target.value })}
+                  />
+                </Field>
+                <Field label="Price">
+                  <Input
+                    type="number"
+                    value={prodForm.price}
+                    onChange={(e) => setProdForm({ ...prodForm, price: e.target.value })}
+                  />
+                </Field>
+                <div className="sm:col-span-2">
+                  <Field label="Description">
+                    <Input
+                      placeholder="Short description"
+                      value={prodForm.description}
+                      onChange={(e) =>
+                        setProdForm({ ...prodForm, description: e.target.value })
+                      }
+                    />
+                  </Field>
                 </div>
               </div>
-            ))}
+            </div>
+            <Button
+              disabled={pending || !prodForm.title.trim()}
+              onClick={() =>
+                run(async () => {
+                  const res = await salonCreateAppProduct({
+                    title: prodForm.title,
+                    description: prodForm.description,
+                    price: Number(prodForm.price) || 0,
+                    imageUrl: prodForm.imagePath || undefined,
+                  });
+                  if (!res.error) {
+                    setProdForm({
+                      title: "",
+                      description: "",
+                      price: "0",
+                      imagePath: "",
+                      imagePreview: "",
+                    });
+                  }
+                  return res;
+                }, "App product added")
+              }
+            >
+              Add app product
+            </Button>
+          </div>
+
+          <div className="rounded-lg border overflow-x-auto">
+            <div className="border-b px-4 py-3">
+              <h3 className="font-semibold">Product listing</h3>
+              <p className="text-xs text-muted-foreground">
+                {appProducts.length} product{appProducts.length === 1 ? "" : "s"} in the app
+                catalog
+              </p>
+            </div>
+            <table className="w-full text-sm">
+              <thead className="bg-muted/40 text-left">
+                <tr>
+                  <th className="px-3 py-2 font-medium">Image</th>
+                  <th className="px-3 py-2 font-medium">Product</th>
+                  <th className="px-3 py-2 font-medium">Price</th>
+                  <th className="px-3 py-2 font-medium">Status</th>
+                  <th className="px-3 py-2 font-medium">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {appProducts.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-3 py-8 text-center text-muted-foreground">
+                      No app products yet. Add one above.
+                    </td>
+                  </tr>
+                ) : (
+                  appProducts.map((p) => (
+                    <tr key={p.id} className="border-t">
+                      <td className="px-3 py-2">
+                        {p.image_url ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={p.image_url}
+                            alt=""
+                            className="size-12 rounded-md object-cover border"
+                          />
+                        ) : (
+                          <div className="size-12 rounded-md border bg-muted/40" />
+                        )}
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="font-medium">{p.title}</div>
+                        {p.description ? (
+                          <div className="text-xs text-muted-foreground line-clamp-2">
+                            {p.description}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td className="px-3 py-2 tabular-nums">{p.price}</td>
+                      <td className="px-3 py-2">
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
+                          {p.is_active ? "Visible" : "Hidden"}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="flex flex-wrap gap-1">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={pending}
+                            onClick={() =>
+                              run(
+                                () => salonToggleAppProduct(p.id, !p.is_active),
+                                p.is_active ? "Hidden" : "Shown"
+                              )
+                            }
+                          >
+                            {p.is_active ? "Hide" : "Show"}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={pending}
+                            onClick={() =>
+                              run(() => salonDeleteAppProduct(p.id), "Deleted")
+                            }
+                          >
+                            Delete
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
         </section>
       )}
 
       {tab === "deals" && (
-        <section className="space-y-4 rounded-lg border p-4">
-          <p className="text-sm text-muted-foreground">
-            Customer-app deals only (not marketplace or POS promos).
-          </p>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Input
-              placeholder="Title *"
-              value={dealForm.title}
-              onChange={(e) => setDealForm({ ...dealForm, title: e.target.value })}
-            />
-            <Input
-              placeholder="Discount %"
-              type="number"
-              value={dealForm.discountPercent}
-              onChange={(e) =>
-                setDealForm({ ...dealForm, discountPercent: e.target.value })
-              }
-            />
-            <Input
-              placeholder="Image URL"
-              value={dealForm.imageUrl}
-              onChange={(e) => setDealForm({ ...dealForm, imageUrl: e.target.value })}
-            />
-            <Input
-              placeholder="Description"
-              value={dealForm.description}
-              onChange={(e) => setDealForm({ ...dealForm, description: e.target.value })}
-            />
-          </div>
-          <Button
-            disabled={pending || !dealForm.title.trim()}
-            onClick={() =>
-              run(async () => {
-                const res = await salonCreateAppDeal({
-                  title: dealForm.title,
-                  description: dealForm.description,
-                  discountPercent: Number(dealForm.discountPercent) || null,
-                  imageUrl: dealForm.imageUrl,
-                  isPublished: true,
-                });
-                if (!res.error) {
-                  setDealForm({
-                    title: "",
-                    description: "",
-                    discountPercent: "10",
-                    imageUrl: "",
-                  });
+        <section className="space-y-6">
+          <div className="space-y-4 rounded-lg border p-4">
+            <div>
+              <h3 className="font-semibold">Add deal</h3>
+              <p className="text-sm text-muted-foreground">
+                Customer-app deals only (not marketplace or POS promos). Upload a deal image
+                below.
+              </p>
+            </div>
+            <div className="grid gap-4 lg:grid-cols-[180px_1fr]">
+              <CustomerAppMediaField
+                kind="deal"
+                label="Deal image"
+                valuePath={dealForm.imagePath}
+                previewUrl={dealForm.imagePreview}
+                disabled={pending}
+                onChange={({ path, previewUrl }) =>
+                  setDealForm((f) => ({
+                    ...f,
+                    imagePath: path,
+                    imagePreview: previewUrl,
+                  }))
                 }
-                return res;
-              }, "Deal added")
-            }
-          >
-            Add deal
-          </Button>
-          <div className="space-y-2">
-            {appDeals.map((d) => (
-              <div
-                key={d.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2"
-              >
-                <div>
-                  <p className="font-medium text-sm">
-                    {d.title}
-                    {d.discount_percent != null ? ` · ${d.discount_percent}%` : ""}
-                    {d.is_published ? "" : " (draft)"}
-                  </p>
-                  <p className="text-xs text-muted-foreground">{d.description}</p>
-                </div>
-                <div className="flex gap-1">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={pending}
-                    onClick={() =>
-                      run(
-                        () => salonToggleAppDeal(d.id, !d.is_published),
-                        d.is_published ? "Unpublished" : "Published"
-                      )
+              />
+              <div className="grid gap-2 sm:grid-cols-2 content-start">
+                <Field label="Title *">
+                  <Input
+                    placeholder="e.g. Weekend glow offer"
+                    value={dealForm.title}
+                    onChange={(e) => setDealForm({ ...dealForm, title: e.target.value })}
+                  />
+                </Field>
+                <Field label="Discount %">
+                  <Input
+                    type="number"
+                    value={dealForm.discountPercent}
+                    onChange={(e) =>
+                      setDealForm({ ...dealForm, discountPercent: e.target.value })
                     }
-                  >
-                    {d.is_published ? "Unpublish" : "Publish"}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={pending}
-                    onClick={() => run(() => salonDeleteAppDeal(d.id), "Deleted")}
-                  >
-                    Delete
-                  </Button>
+                  />
+                </Field>
+                <div className="sm:col-span-2">
+                  <Field label="Description">
+                    <Input
+                      placeholder="Short description"
+                      value={dealForm.description}
+                      onChange={(e) =>
+                        setDealForm({ ...dealForm, description: e.target.value })
+                      }
+                    />
+                  </Field>
                 </div>
               </div>
-            ))}
+            </div>
+            <Button
+              disabled={pending || !dealForm.title.trim()}
+              onClick={() =>
+                run(async () => {
+                  const res = await salonCreateAppDeal({
+                    title: dealForm.title,
+                    description: dealForm.description,
+                    discountPercent: Number(dealForm.discountPercent) || null,
+                    imageUrl: dealForm.imagePath || undefined,
+                    isPublished: true,
+                  });
+                  if (!res.error) {
+                    setDealForm({
+                      title: "",
+                      description: "",
+                      discountPercent: "10",
+                      imagePath: "",
+                      imagePreview: "",
+                    });
+                  }
+                  return res;
+                }, "Deal added")
+              }
+            >
+              Add deal
+            </Button>
+          </div>
+
+          <div className="rounded-lg border overflow-x-auto">
+            <div className="border-b px-4 py-3">
+              <h3 className="font-semibold">Deals listing</h3>
+              <p className="text-xs text-muted-foreground">
+                {appDeals.length} deal{appDeals.length === 1 ? "" : "s"}
+              </p>
+            </div>
+            <table className="w-full text-sm">
+              <thead className="bg-muted/40 text-left">
+                <tr>
+                  <th className="px-3 py-2 font-medium">Image</th>
+                  <th className="px-3 py-2 font-medium">Deal</th>
+                  <th className="px-3 py-2 font-medium">Discount</th>
+                  <th className="px-3 py-2 font-medium">Status</th>
+                  <th className="px-3 py-2 font-medium">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {appDeals.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-3 py-8 text-center text-muted-foreground">
+                      No deals yet. Add one above.
+                    </td>
+                  </tr>
+                ) : (
+                  appDeals.map((d) => (
+                    <tr key={d.id} className="border-t">
+                      <td className="px-3 py-2">
+                        {d.image_url ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={d.image_url}
+                            alt=""
+                            className="size-12 rounded-md object-cover border"
+                          />
+                        ) : (
+                          <div className="size-12 rounded-md border bg-muted/40" />
+                        )}
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="font-medium">{d.title}</div>
+                        {d.description ? (
+                          <div className="text-xs text-muted-foreground line-clamp-2">
+                            {d.description}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td className="px-3 py-2 tabular-nums">
+                        {d.discount_percent != null ? `${d.discount_percent}%` : "—"}
+                      </td>
+                      <td className="px-3 py-2">
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
+                          {d.is_published ? "Published" : "Draft"}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="flex flex-wrap gap-1">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={pending}
+                            onClick={() =>
+                              run(
+                                () => salonToggleAppDeal(d.id, !d.is_published),
+                                d.is_published ? "Unpublished" : "Published"
+                              )
+                            }
+                          >
+                            {d.is_published ? "Unpublish" : "Publish"}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={pending}
+                            onClick={() =>
+                              run(() => salonDeleteAppDeal(d.id), "Deleted")
+                            }
+                          >
+                            Delete
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
         </section>
       )}
 
       {tab === "points" && (
-        <section className="space-y-4 rounded-lg border p-4">
-          <p className="text-sm text-muted-foreground">
-            Create any point types (visit, referral, purchase…). Customers see history per type
-            in the app.
-          </p>
-          {loyalty && (
-            <div className="rounded-md border bg-muted/20 p-3 space-y-3">
-              <label className="flex items-center gap-2 text-sm font-medium">
-                <input
-                  type="checkbox"
-                  checked={loyalty.enabled}
-                  onChange={(e) => setLoyalty({ ...loyalty, enabled: e.target.checked })}
-                />
-                Enable points on customer app
-              </label>
-              <p className="text-xs text-muted-foreground">
-                These rules are saved on the backend and shown as readable text in the customer
-                app (Rewards + Notifications → How to earn).
-              </p>
-              <Textarea
-                value={loyalty.rules_note}
-                onChange={(e) => setLoyalty({ ...loyalty, rules_note: e.target.value })}
-                placeholder="Customer-facing rules note (shown at the top of How to earn)"
-                rows={3}
-              />
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                <label className="text-xs space-y-1">
-                  <span className="text-muted-foreground">Points / completed booking</span>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={loyalty.points_per_completed_booking}
-                    onChange={(e) =>
-                      setLoyalty({
-                        ...loyalty,
-                        points_per_completed_booking: Number(e.target.value) || 0,
-                      })
-                    }
-                  />
-                </label>
-                <label className="text-xs space-y-1">
-                  <span className="text-muted-foreground">Points / product purchase</span>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={loyalty.points_per_product_purchase}
-                    onChange={(e) =>
-                      setLoyalty({
-                        ...loyalty,
-                        points_per_product_purchase: Number(e.target.value) || 0,
-                      })
-                    }
-                  />
-                </label>
-                <label className="text-xs space-y-1">
-                  <span className="text-muted-foreground">Points per currency spent</span>
-                  <Input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={loyalty.points_per_currency}
-                    onChange={(e) =>
-                      setLoyalty({
-                        ...loyalty,
-                        points_per_currency: Number(e.target.value) || 0,
-                      })
-                    }
-                  />
-                </label>
-                <label className="text-xs space-y-1">
-                  <span className="text-muted-foreground">Welcome bonus</span>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={loyalty.welcome_bonus_points}
-                    onChange={(e) =>
-                      setLoyalty({
-                        ...loyalty,
-                        welcome_bonus_points: Number(e.target.value) || 0,
-                      })
-                    }
-                  />
-                </label>
-                <label className="text-xs space-y-1">
-                  <span className="text-muted-foreground">Min redeem points</span>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={loyalty.min_redeem_points}
-                    onChange={(e) =>
-                      setLoyalty({
-                        ...loyalty,
-                        min_redeem_points: Number(e.target.value) || 0,
-                      })
-                    }
-                  />
-                </label>
-                <label className="text-xs space-y-1">
-                  <span className="text-muted-foreground">Redeem points ≈ 1 currency</span>
-                  <Input
-                    type="number"
-                    min={1}
-                    step="0.01"
-                    value={loyalty.redeem_points_per_currency}
-                    onChange={(e) =>
-                      setLoyalty({
-                        ...loyalty,
-                        redeem_points_per_currency: Number(e.target.value) || 1,
-                      })
-                    }
-                  />
-                </label>
-              </div>
-              <Button
-                size="sm"
-                disabled={pending}
-                onClick={() =>
-                  run(() => salonSaveLoyaltyRules(loyalty), "Loyalty rules saved")
-                }
-              >
-                Save points rules
-              </Button>
-            </div>
-          )}
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Input
-              placeholder="Code (e.g. referral)"
-              value={pointForm.code}
-              onChange={(e) => setPointForm({ ...pointForm, code: e.target.value })}
-            />
-            <Input
-              placeholder="Display name *"
-              value={pointForm.name}
-              onChange={(e) => setPointForm({ ...pointForm, name: e.target.value })}
-            />
-            <Input
-              placeholder="Earn hint"
-              value={pointForm.earnHint}
-              onChange={(e) => setPointForm({ ...pointForm, earnHint: e.target.value })}
-            />
-            <Input
-              placeholder="Color"
-              value={pointForm.color}
-              onChange={(e) => setPointForm({ ...pointForm, color: e.target.value })}
-            />
+        <section className="space-y-6">
+          <div className="rounded-lg border p-4 space-y-2">
+            <h3 className="font-semibold">Points & Virtual Card</h3>
+            <p className="text-sm text-muted-foreground">
+              Same rules for the mobile app and POS. Pick a quick setup, tweak numbers, then
+              save — customers earn automatically after sales.
+            </p>
           </div>
-          <Button
-            disabled={pending || !pointForm.name.trim() || !pointForm.code.trim()}
-            onClick={() =>
-              run(async () => {
-                const res = await salonCreatePointType(pointForm);
-                if (!res.error) {
-                  setPointForm({ code: "", name: "", earnHint: "", color: "#0F766E" });
-                }
-                return res;
-              }, "Point type created")
-            }
-          >
-            Add point type
-          </Button>
-          <div className="space-y-2">
-            {pointTypes.map((pt) => (
-              <div
-                key={pt.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2"
-              >
-                <div className="flex items-center gap-2">
-                  <span
-                    className="size-3 rounded-full"
-                    style={{ background: pt.color }}
+
+          {loyalty ? (
+            <div className="space-y-4 rounded-lg border p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    checked={loyalty.enabled}
+                    onChange={(e) =>
+                      setLoyalty({ ...loyalty, enabled: e.target.checked })
+                    }
                   />
-                  <div>
-                    <p className="text-sm font-medium">
-                      {pt.name} <code className="text-xs">{pt.code}</code>
-                    </p>
-                    <p className="text-xs text-muted-foreground">{pt.earn_hint}</p>
+                  Enable points / Virtual Card (app + POS)
+                </label>
+                <Button
+                  size="sm"
+                  disabled={pending}
+                  onClick={() =>
+                    run(() => salonSaveLoyaltyRules(loyalty), "Loyalty rules saved")
+                  }
+                >
+                  Save points rules
+                </Button>
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                  Quick setup
+                </p>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {LOYALTY_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      disabled={pending || !loyalty.enabled}
+                      onClick={() => {
+                        setLoyalty({ ...loyalty, ...preset.patch, enabled: true });
+                        toast.success(`${preset.label} preset applied — click Save`);
+                      }}
+                      className={cn(
+                        "rounded-lg border px-3 py-3 text-left transition hover:border-primary/40 hover:bg-primary/[0.03]",
+                        "disabled:opacity-50"
+                      )}
+                    >
+                      <div className="font-semibold text-sm">{preset.label}</div>
+                      <div className="text-xs text-muted-foreground mt-0.5">
+                        {preset.blurb}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className="rounded-lg border bg-muted/10 p-3 space-y-3">
+                  <p className="text-sm font-semibold">How customers earn</p>
+                  <label className="block text-xs space-y-1">
+                    <span className="text-muted-foreground">
+                      After a completed booking (service)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        type="number"
+                        min={0}
+                        className="max-w-[120px]"
+                        value={loyalty.points_per_completed_booking}
+                        onChange={(e) =>
+                          setLoyalty({
+                            ...loyalty,
+                            points_per_completed_booking: Number(e.target.value) || 0,
+                          })
+                        }
+                      />
+                      <span className="text-xs text-muted-foreground">points</span>
+                    </div>
+                  </label>
+                  <label className="block text-xs space-y-1">
+                    <span className="text-muted-foreground">
+                      When they buy a product
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        type="number"
+                        min={0}
+                        className="max-w-[120px]"
+                        value={loyalty.points_per_product_purchase}
+                        onChange={(e) =>
+                          setLoyalty({
+                            ...loyalty,
+                            points_per_product_purchase: Number(e.target.value) || 0,
+                          })
+                        }
+                      />
+                      <span className="text-xs text-muted-foreground">points</span>
+                    </div>
+                  </label>
+                  <label className="block text-xs space-y-1">
+                    <span className="text-muted-foreground">
+                      For every 1 currency spent
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        className="max-w-[120px]"
+                        value={loyalty.points_per_currency}
+                        onChange={(e) =>
+                          setLoyalty({
+                            ...loyalty,
+                            points_per_currency: Number(e.target.value) || 0,
+                          })
+                        }
+                      />
+                      <span className="text-xs text-muted-foreground">points</span>
+                    </div>
+                  </label>
+                  <label className="block text-xs space-y-1">
+                    <span className="text-muted-foreground">
+                      Welcome bonus (new app member)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        type="number"
+                        min={0}
+                        className="max-w-[120px]"
+                        value={loyalty.welcome_bonus_points}
+                        onChange={(e) =>
+                          setLoyalty({
+                            ...loyalty,
+                            welcome_bonus_points: Number(e.target.value) || 0,
+                          })
+                        }
+                      />
+                      <span className="text-xs text-muted-foreground">points once</span>
+                    </div>
+                  </label>
+                </div>
+
+                <div className="rounded-lg border bg-muted/10 p-3 space-y-3">
+                  <p className="text-sm font-semibold">How they redeem</p>
+                  <label className="block text-xs space-y-1">
+                    <span className="text-muted-foreground">
+                      Minimum points before redeem
+                    </span>
+                    <Input
+                      type="number"
+                      min={0}
+                      className="max-w-[140px]"
+                      value={loyalty.min_redeem_points}
+                      onChange={(e) =>
+                        setLoyalty({
+                          ...loyalty,
+                          min_redeem_points: Number(e.target.value) || 0,
+                        })
+                      }
+                    />
+                  </label>
+                  <label className="block text-xs space-y-1">
+                    <span className="text-muted-foreground">
+                      Points needed for 1 currency off
+                    </span>
+                    <Input
+                      type="number"
+                      min={1}
+                      step="0.01"
+                      className="max-w-[140px]"
+                      value={loyalty.redeem_points_per_currency}
+                      onChange={(e) =>
+                        setLoyalty({
+                          ...loyalty,
+                          redeem_points_per_currency: Number(e.target.value) || 1,
+                        })
+                      }
+                    />
+                    <span className="text-[11px] text-muted-foreground">
+                      e.g. 100 means 100 points = 1 off at checkout
+                    </span>
+                  </label>
+                  <div className="rounded-md border border-dashed bg-background px-3 py-2 text-xs text-muted-foreground space-y-1">
+                    <p className="font-medium text-foreground">Live example</p>
+                    {buildLoyaltyRulesPreview(loyalty).map((line) => (
+                      <p key={line}>• {line}</p>
+                    ))}
                   </div>
                 </div>
-                <div className="flex gap-1">
+              </div>
+
+              <Field label="Message shown to customers (optional)">
+                <Textarea
+                  value={loyalty.rules_note}
+                  onChange={(e) =>
+                    setLoyalty({ ...loyalty, rules_note: e.target.value })
+                  }
+                  placeholder="Short note customers see in the app Rewards screen"
+                  rows={2}
+                />
+              </Field>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground rounded-lg border border-dashed p-4">
+              Loyalty rules are not loaded yet. Refresh the page after the Customer App is
+              enabled.
+            </p>
+          )}
+
+          <div className="space-y-4 rounded-lg border p-4">
+            <div>
+              <h3 className="font-semibold">Point types (labels in history)</h3>
+              <p className="text-sm text-muted-foreground">
+                Tap a ready-made type, or create your own. Code is filled automatically from
+                the name.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {POINT_TYPE_PRESETS.map((preset) => {
+                const exists = pointTypes.some(
+                  (pt) => pt.code.toLowerCase() === preset.code.toLowerCase()
+                );
+                return (
                   <Button
+                    key={preset.code}
+                    type="button"
                     size="sm"
                     variant="outline"
-                    disabled={pending}
+                    disabled={pending || exists}
                     onClick={() =>
-                      run(
-                        () =>
-                          salonUpdatePointType(pt.id, { is_active: !pt.is_active }),
-                        pt.is_active ? "Disabled" : "Enabled"
-                      )
+                      run(async () => {
+                        const res = await salonCreatePointType(preset);
+                        return res;
+                      }, `${preset.name} added`)
                     }
                   >
-                    {pt.is_active ? "Disable" : "Enable"}
+                    {exists ? `✓ ${preset.name}` : `+ ${preset.name}`}
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={pending}
-                    onClick={() => run(() => salonDeletePointType(pt.id), "Deleted")}
-                  >
-                    Delete
-                  </Button>
+                );
+              })}
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <Field label="Display name *">
+                <Input
+                  placeholder="e.g. Referral"
+                  value={pointForm.name}
+                  onChange={(e) => {
+                    const name = e.target.value;
+                    setPointForm((f) => ({
+                      ...f,
+                      name,
+                      code: f.code && f.code !== slugifyPointCode(f.name)
+                        ? f.code
+                        : slugifyPointCode(name),
+                    }));
+                  }}
+                />
+              </Field>
+              <Field label="Code">
+                <Input
+                  placeholder="auto from name"
+                  value={pointForm.code}
+                  onChange={(e) =>
+                    setPointForm({
+                      ...pointForm,
+                      code: e.target.value.toLowerCase().replace(/\s+/g, "_"),
+                    })
+                  }
+                />
+              </Field>
+              <Field label="Earn hint">
+                <Input
+                  placeholder="How customers earn this"
+                  value={pointForm.earnHint}
+                  onChange={(e) =>
+                    setPointForm({ ...pointForm, earnHint: e.target.value })
+                  }
+                />
+              </Field>
+              <Field label="Color">
+                <div className="flex gap-2">
+                  <Input
+                    type="color"
+                    className="h-9 w-14 p-1"
+                    value={pointForm.color || "#0F766E"}
+                    onChange={(e) =>
+                      setPointForm({ ...pointForm, color: e.target.value })
+                    }
+                  />
+                  <Input
+                    value={pointForm.color}
+                    onChange={(e) =>
+                      setPointForm({ ...pointForm, color: e.target.value })
+                    }
+                  />
                 </div>
-              </div>
-            ))}
+              </Field>
+            </div>
+            <Button
+              disabled={
+                pending ||
+                !pointForm.name.trim() ||
+                !(pointForm.code.trim() || slugifyPointCode(pointForm.name))
+              }
+              onClick={() =>
+                run(async () => {
+                  const code =
+                    pointForm.code.trim() || slugifyPointCode(pointForm.name);
+                  const res = await salonCreatePointType({ ...pointForm, code });
+                  if (!res.error) {
+                    setPointForm({
+                      code: "",
+                      name: "",
+                      earnHint: "",
+                      color: "#0F766E",
+                    });
+                  }
+                  return res;
+                }, "Point type created")
+              }
+            >
+              Add custom type
+            </Button>
+            <div className="space-y-2">
+              {pointTypes.length === 0 ? (
+                <p className="text-sm text-muted-foreground rounded-md border border-dashed px-3 py-6 text-center">
+                  No point types yet — tap Referral, Birthday, or Visit above.
+                </p>
+              ) : (
+                pointTypes.map((pt) => (
+                  <div
+                    key={pt.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="size-3 rounded-full"
+                        style={{ background: pt.color }}
+                      />
+                      <div>
+                        <p className="text-sm font-medium">
+                          {pt.name}{" "}
+                          <code className="text-xs text-muted-foreground">{pt.code}</code>
+                          {!pt.is_active ? (
+                            <span className="ml-2 text-xs text-amber-700">Hidden</span>
+                          ) : null}
+                        </p>
+                        <p className="text-xs text-muted-foreground">{pt.earn_hint}</p>
+                      </div>
+                    </div>
+                    <div className="flex gap-1">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={pending}
+                        onClick={() =>
+                          run(
+                            () =>
+                              salonUpdatePointType(pt.id, {
+                                is_active: !pt.is_active,
+                              }),
+                            pt.is_active ? "Disabled" : "Enabled"
+                          )
+                        }
+                      >
+                        {pt.is_active ? "Disable" : "Enable"}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={pending}
+                        onClick={() =>
+                          run(() => salonDeletePointType(pt.id), "Deleted")
+                        }
+                      >
+                        Delete
+                      </Button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
-          <div className="border-t pt-4 space-y-2">
-            <p className="text-sm font-medium">Grant points (test / adjustment)</p>
-            <div className="flex flex-wrap gap-2">
-              <Input
-                className="max-w-[140px]"
-                placeholder="Phone"
-                value={grantForm.phone}
-                onChange={(e) => setGrantForm({ ...grantForm, phone: e.target.value })}
-              />
-              <Input
-                className="max-w-[90px]"
-                type="number"
-                value={grantForm.points}
-                onChange={(e) => setGrantForm({ ...grantForm, points: e.target.value })}
-              />
-              <select
-                className="rounded-md border bg-background px-2 py-2 text-sm"
-                value={grantForm.pointTypeId || pointTypes[0]?.id || ""}
-                onChange={(e) =>
-                  setGrantForm({ ...grantForm, pointTypeId: e.target.value })
-                }
-              >
-                {pointTypes.map((pt) => (
-                  <option key={pt.id} value={pt.id}>
-                    {pt.name}
-                  </option>
-                ))}
-              </select>
+
+          <div className="space-y-3 rounded-lg border p-4">
+            <div>
+              <h3 className="font-semibold">Add points to a customer</h3>
+              <p className="text-sm text-muted-foreground">
+                Manual grant for desk adjustments, promotions, or testing.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2 items-end">
+              <Field label="Customer phone">
+                <Input
+                  className="min-w-[160px]"
+                  placeholder="+92…"
+                  value={grantForm.phone}
+                  onChange={(e) =>
+                    setGrantForm({ ...grantForm, phone: e.target.value })
+                  }
+                />
+              </Field>
+              <Field label="Points">
+                <Input
+                  className="w-[100px]"
+                  type="number"
+                  value={grantForm.points}
+                  onChange={(e) =>
+                    setGrantForm({ ...grantForm, points: e.target.value })
+                  }
+                />
+              </Field>
+              <Field label="Type">
+                <select
+                  className="h-9 rounded-md border bg-background px-2 text-sm min-w-[140px]"
+                  value={grantForm.pointTypeId || pointTypes[0]?.id || ""}
+                  onChange={(e) =>
+                    setGrantForm({ ...grantForm, pointTypeId: e.target.value })
+                  }
+                >
+                  {pointTypes.length === 0 ? (
+                    <option value="">Add a type first</option>
+                  ) : (
+                    pointTypes.map((pt) => (
+                      <option key={pt.id} value={pt.id}>
+                        {pt.name}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </Field>
               <Button
-                variant="outline"
-                disabled={pending || !grantForm.phone.trim()}
+                disabled={
+                  pending || !grantForm.phone.trim() || pointTypes.length === 0
+                }
                 onClick={() =>
                   run(
                     () =>
@@ -855,12 +1443,28 @@ export function SalonCustomerAppDashboard(props: {
                   )
                 }
               >
-                Grant
+                Grant points
               </Button>
             </div>
+            <div className="flex flex-wrap gap-2">
+              {GRANT_QUICK_AMOUNTS.map((n) => (
+                <Button
+                  key={n}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    setGrantForm((f) => ({ ...f, points: String(n) }))
+                  }
+                >
+                  +{n}
+                </Button>
+              ))}
+            </div>
           </div>
-          <div className="border-t pt-4 space-y-2">
-            <p className="text-sm font-medium">Recent points history</p>
+
+          <div className="space-y-2 rounded-lg border p-4">
+            <h3 className="font-semibold">Recent points history</h3>
             <div className="overflow-x-auto rounded-md border">
               <table className="w-full text-sm">
                 <thead className="bg-muted/40 text-left">
@@ -879,7 +1483,7 @@ export function SalonCustomerAppDashboard(props: {
                         colSpan={5}
                         className="px-3 py-6 text-center text-muted-foreground"
                       >
-                        No ledger entries yet.
+                        No ledger entries yet. Complete a sale or grant points above.
                       </td>
                     </tr>
                   ) : (
@@ -1012,282 +1616,674 @@ export function SalonCustomerAppDashboard(props: {
         </section>
       )}
 
-      {tab === "leaderboard" && leaderboard && (
-        <section className="space-y-4 rounded-lg border p-4">
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={leaderboard.enabled}
-              onChange={(e) =>
-                setLeaderboard({ ...leaderboard, enabled: e.target.checked })
-              }
-            />
-            Enable leaderboard
-          </label>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Title">
-              <Input
-                value={leaderboard.title}
-                onChange={(e) =>
-                  setLeaderboard({ ...leaderboard, title: e.target.value })
-                }
-              />
-            </Field>
-            <Field label="Window (days)">
-              <Input
-                type="number"
-                value={leaderboard.window_days}
-                onChange={(e) =>
-                  setLeaderboard({
-                    ...leaderboard,
-                    window_days: Number(e.target.value) || 30,
-                  })
-                }
-              />
-            </Field>
+      {tab === "leaderboard" && (
+        <section className="space-y-6">
+          <div className="rounded-lg border p-4 space-y-2">
+            <h3 className="font-semibold">Leaderboard</h3>
+            <p className="text-sm text-muted-foreground">
+              Rank customers in the app and show prize images for 1st / 2nd / 3rd.
+              Upload reward photos with the image control — same storage as products.
+            </p>
           </div>
-          <Button
-            disabled={pending}
-            onClick={() =>
-              run(
-                () => salonSaveLeaderboardRules(leaderboard),
-                "Leaderboard settings saved"
-              )
-            }
-          >
-            Save leaderboard settings
-          </Button>
 
-          <h3 className="font-semibold pt-2">Reward tiers (1st / 2nd / 3rd…)</h3>
-          <p className="text-sm text-muted-foreground">
-            Each rank can show a reward image for a service, app product, or custom prize.
-          </p>
-          {[1, 2, 3].map((rank) => {
-            const tier =
-              tierEdits[rank] ||
-              leaderboardTiers.find((t) => t.rank === rank) ||
-              ({
-                id: "",
-                customer_app_id: app.id,
-                rank,
-                title: `${rank === 1 ? "1st" : rank === 2 ? "2nd" : "3rd"} place`,
-                description: "",
-                reward_kind: "custom" as const,
-                reward_image_url: null,
-                service_id: null,
-                app_product_id: null,
-                custom_reward_label: "",
-              } satisfies LeaderboardTier);
-            return (
-              <div key={rank} className="rounded-md border p-3 space-y-2">
-                <p className="text-sm font-medium">Rank #{rank}</p>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <Input
-                    placeholder="Title"
-                    value={tier.title}
+          {leaderboard ? (
+            <div className="space-y-4 rounded-lg border p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    checked={leaderboard.enabled}
                     onChange={(e) =>
-                      setTierEdits({
-                        ...tierEdits,
-                        [rank]: { ...tier, title: e.target.value },
+                      setLeaderboard({
+                        ...leaderboard,
+                        enabled: e.target.checked,
                       })
                     }
                   />
-                  <select
-                    className="rounded-md border bg-background px-2 py-2 text-sm"
-                    value={tier.reward_kind}
-                    onChange={(e) =>
-                      setTierEdits({
-                        ...tierEdits,
-                        [rank]: {
-                          ...tier,
-                          reward_kind: e.target.value as LeaderboardTier["reward_kind"],
-                        },
-                      })
-                    }
-                  >
-                    <option value="custom">Custom reward</option>
-                    <option value="service">Service reward</option>
-                    <option value="product">App product reward</option>
-                  </select>
-                  <Input
-                    placeholder="Reward image URL"
-                    value={tier.reward_image_url || ""}
-                    onChange={(e) =>
-                      setTierEdits({
-                        ...tierEdits,
-                        [rank]: { ...tier, reward_image_url: e.target.value },
-                      })
-                    }
-                  />
-                  {tier.reward_kind === "custom" ? (
-                    <Input
-                      placeholder="Custom reward label"
-                      value={tier.custom_reward_label}
-                      onChange={(e) =>
-                        setTierEdits({
-                          ...tierEdits,
-                          [rank]: { ...tier, custom_reward_label: e.target.value },
-                        })
-                      }
-                    />
-                  ) : null}
-                  {tier.reward_kind === "service" ? (
-                    <select
-                      className="rounded-md border bg-background px-2 py-2 text-sm"
-                      value={tier.service_id || ""}
-                      onChange={(e) =>
-                        setTierEdits({
-                          ...tierEdits,
-                          [rank]: { ...tier, service_id: e.target.value || null },
-                        })
-                      }
-                    >
-                      <option value="">Select service</option>
-                      {services.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </select>
-                  ) : null}
-                  {tier.reward_kind === "product" ? (
-                    <select
-                      className="rounded-md border bg-background px-2 py-2 text-sm"
-                      value={tier.app_product_id || ""}
-                      onChange={(e) =>
-                        setTierEdits({
-                          ...tierEdits,
-                          [rank]: { ...tier, app_product_id: e.target.value || null },
-                        })
-                      }
-                    >
-                      <option value="">Select app product</option>
-                      {appProducts.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.title}
-                        </option>
-                      ))}
-                    </select>
-                  ) : null}
-                </div>
-                <Textarea
-                  placeholder="Description shown to customers"
-                  value={tier.description}
-                  onChange={(e) =>
-                    setTierEdits({
-                      ...tierEdits,
-                      [rank]: { ...tier, description: e.target.value },
-                    })
-                  }
-                />
+                  Enable leaderboard in the customer app
+                </label>
                 <Button
                   size="sm"
                   disabled={pending}
-                  onClick={() => {
-                    const t = tierEdits[rank] || tier;
+                  onClick={() =>
                     run(
-                      () =>
-                        salonSaveLeaderboardTier({
-                          rank,
-                          title: t.title,
-                          description: t.description,
-                          rewardKind: t.reward_kind,
-                          rewardImageUrl: t.reward_image_url,
-                          serviceId: t.service_id,
-                          appProductId: t.app_product_id,
-                          customRewardLabel: t.custom_reward_label,
-                        }),
-                      `Rank ${rank} saved`
-                    );
-                  }}
+                      () => salonSaveLeaderboardRules(leaderboard),
+                      "Leaderboard settings saved"
+                    )
+                  }
                 >
-                  Save tier #{rank}
+                  Save leaderboard settings
                 </Button>
               </div>
-            );
-          })}
+
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <Field label="Board title">
+                  <Input
+                    value={leaderboard.title}
+                    onChange={(e) =>
+                      setLeaderboard({ ...leaderboard, title: e.target.value })
+                    }
+                    placeholder="e.g. Top clients"
+                  />
+                </Field>
+                <Field label="Rank by">
+                  <select
+                    className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                    value={leaderboard.metric}
+                    onChange={(e) =>
+                      setLeaderboard({
+                        ...leaderboard,
+                        metric: e.target.value as LeaderboardRules["metric"],
+                      })
+                    }
+                  >
+                    <option value="points">Points earned</option>
+                    <option value="bookings">Completed bookings</option>
+                    <option value="spend">Money spent</option>
+                  </select>
+                </Field>
+                <Field label="Time window (days)">
+                  <Input
+                    type="number"
+                    min={1}
+                    value={leaderboard.window_days}
+                    onChange={(e) =>
+                      setLeaderboard({
+                        ...leaderboard,
+                        window_days: Number(e.target.value) || 30,
+                      })
+                    }
+                  />
+                </Field>
+                <Field label="Show top N">
+                  <Input
+                    type="number"
+                    min={3}
+                    max={50}
+                    value={leaderboard.top_n}
+                    onChange={(e) =>
+                      setLeaderboard({
+                        ...leaderboard,
+                        top_n: Number(e.target.value) || 10,
+                      })
+                    }
+                  />
+                </Field>
+                <label className="flex items-center gap-2 text-sm pt-6">
+                  <input
+                    type="checkbox"
+                    checked={leaderboard.show_display_name}
+                    onChange={(e) =>
+                      setLeaderboard({
+                        ...leaderboard,
+                        show_display_name: e.target.checked,
+                      })
+                    }
+                  />
+                  Show customer names
+                </label>
+                <label className="flex items-center gap-2 text-sm pt-6">
+                  <input
+                    type="checkbox"
+                    checked={leaderboard.show_on_customer_app}
+                    onChange={(e) =>
+                      setLeaderboard({
+                        ...leaderboard,
+                        show_on_customer_app: e.target.checked,
+                      })
+                    }
+                  />
+                  Visible in customer app
+                </label>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { label: "This week", days: 7 },
+                  { label: "This month", days: 30 },
+                  { label: "90 days", days: 90 },
+                ].map((chip) => (
+                  <Button
+                    key={chip.days}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      setLeaderboard({
+                        ...leaderboard,
+                        window_days: chip.days,
+                      })
+                    }
+                  >
+                    {chip.label}
+                  </Button>
+                ))}
+              </div>
+
+              <Field label="Note shown to customers (optional)">
+                <Textarea
+                  value={leaderboard.rules_note}
+                  onChange={(e) =>
+                    setLeaderboard({
+                      ...leaderboard,
+                      rules_note: e.target.value,
+                    })
+                  }
+                  placeholder="e.g. Rankings reset each month. Top 3 win prizes."
+                  rows={2}
+                />
+              </Field>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground rounded-lg border border-dashed p-4">
+              Leaderboard settings are not loaded yet. Refresh after the Customer App
+              is enabled.
+            </p>
+          )}
+
+          <div className="space-y-4 rounded-lg border p-4">
+            <div>
+              <h3 className="font-semibold">Prize tiers (1st / 2nd / 3rd)</h3>
+              <p className="text-sm text-muted-foreground">
+                Upload a reward image for each place — customers see it on the
+                leaderboard screen.
+              </p>
+            </div>
+            {[1, 2, 3].map((rank) => {
+              const tier =
+                tierEdits[rank] ||
+                (() => {
+                  const found = leaderboardTiers.find((t) => t.rank === rank);
+                  return found
+                    ? {
+                        ...found,
+                        reward_image_preview: found.reward_image_preview || "",
+                      }
+                    : emptyTier(rank);
+                })();
+              const placeLabel =
+                rank === 1 ? "1st place" : rank === 2 ? "2nd place" : "3rd place";
+              return (
+                <div
+                  key={rank}
+                  className="rounded-lg border bg-muted/10 p-4 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-semibold">
+                      <span
+                        className={cn(
+                          "mr-2 inline-flex size-6 items-center justify-center rounded-full text-xs font-bold text-white",
+                          rank === 1
+                            ? "bg-amber-500"
+                            : rank === 2
+                              ? "bg-slate-400"
+                              : "bg-amber-700"
+                        )}
+                      >
+                        {rank}
+                      </span>
+                      {placeLabel}
+                    </p>
+                    <Button
+                      size="sm"
+                      disabled={pending}
+                      onClick={() => {
+                        const t = tierEdits[rank] || tier;
+                        run(
+                          () =>
+                            salonSaveLeaderboardTier({
+                              rank,
+                              title: t.title,
+                              description: t.description,
+                              rewardKind: t.reward_kind,
+                              rewardImageUrl: t.reward_image_url,
+                              serviceId: t.service_id,
+                              appProductId: t.app_product_id,
+                              customRewardLabel: t.custom_reward_label,
+                            }),
+                          `Rank ${rank} prize saved`
+                        );
+                      }}
+                    >
+                      Save tier #{rank}
+                    </Button>
+                  </div>
+
+                  <div className="grid gap-4 lg:grid-cols-[180px_1fr]">
+                    <CustomerAppMediaField
+                      kind="leaderboard-reward"
+                      label="Reward image"
+                      valuePath={tier.reward_image_url || ""}
+                      previewUrl={tier.reward_image_preview || ""}
+                      disabled={pending}
+                      onChange={({ path, previewUrl }) =>
+                        patchTier(rank, {
+                          reward_image_url: path || null,
+                          reward_image_preview: previewUrl,
+                        })
+                      }
+                    />
+                    <div className="grid gap-2 sm:grid-cols-2 content-start">
+                      <Field label="Place title">
+                        <Input
+                          placeholder="e.g. 1st place"
+                          value={tier.title}
+                          onChange={(e) =>
+                            patchTier(rank, { title: e.target.value })
+                          }
+                        />
+                      </Field>
+                      <Field label="Reward type">
+                        <select
+                          className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                          value={tier.reward_kind}
+                          onChange={(e) =>
+                            patchTier(rank, {
+                              reward_kind: e.target
+                                .value as LeaderboardTier["reward_kind"],
+                            })
+                          }
+                        >
+                          <option value="custom">Custom prize</option>
+                          <option value="service">Free / discounted service</option>
+                          <option value="product">App product</option>
+                        </select>
+                      </Field>
+                      {tier.reward_kind === "custom" ? (
+                        <Field label="Prize name">
+                          <Input
+                            placeholder="e.g. Champion gift bag"
+                            value={tier.custom_reward_label}
+                            onChange={(e) =>
+                              patchTier(rank, {
+                                custom_reward_label: e.target.value,
+                              })
+                            }
+                          />
+                        </Field>
+                      ) : null}
+                      {tier.reward_kind === "service" ? (
+                        <Field label="Service">
+                          <select
+                            className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                            value={tier.service_id || ""}
+                            onChange={(e) =>
+                              patchTier(rank, {
+                                service_id: e.target.value || null,
+                              })
+                            }
+                          >
+                            <option value="">Select service</option>
+                            {services.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.name}
+                              </option>
+                            ))}
+                          </select>
+                        </Field>
+                      ) : null}
+                      {tier.reward_kind === "product" ? (
+                        <Field label="App product">
+                          <select
+                            className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                            value={tier.app_product_id || ""}
+                            onChange={(e) =>
+                              patchTier(rank, {
+                                app_product_id: e.target.value || null,
+                              })
+                            }
+                          >
+                            <option value="">Select product</option>
+                            {appProducts.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.title}
+                              </option>
+                            ))}
+                          </select>
+                        </Field>
+                      ) : null}
+                      <div className="sm:col-span-2">
+                        <Field label="Description for customers">
+                          <Textarea
+                            placeholder="What they win and how to claim it"
+                            value={tier.description}
+                            rows={2}
+                            onChange={(e) =>
+                              patchTier(rank, { description: e.target.value })
+                            }
+                          />
+                        </Field>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </section>
       )}
 
       {tab === "reels" && (
-        <section className="space-y-4 rounded-lg border p-4">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Title">
-              <Input
-                value={reelForm.title}
-                onChange={(e) => setReelForm({ ...reelForm, title: e.target.value })}
-              />
-            </Field>
-            <Field label="Video URL (mp4)">
-              <Input
-                value={reelForm.videoUrl}
-                onChange={(e) => setReelForm({ ...reelForm, videoUrl: e.target.value })}
-              />
-            </Field>
-            <Field label="Poster URL">
-              <Input
-                value={reelForm.posterUrl}
-                onChange={(e) => setReelForm({ ...reelForm, posterUrl: e.target.value })}
-              />
-            </Field>
-            <Field label="Caption">
-              <Input
-                value={reelForm.caption}
-                onChange={(e) => setReelForm({ ...reelForm, caption: e.target.value })}
-              />
-            </Field>
-          </div>
-          <Button
-            disabled={pending || !reelForm.videoUrl.trim()}
-            onClick={() =>
-              run(async () => {
-                const res = await salonAddReel(reelForm);
-                if (!res.error) {
-                  setReelForm({ title: "", caption: "", videoUrl: "", posterUrl: "" });
-                }
-                return res;
-              }, "Reel added")
-            }
-          >
-            Add reel
-          </Button>
-          <div className="space-y-2">
-            {reels.map((r) => (
-              <div
-                key={r.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2"
-              >
+        <section className="space-y-6">
+          {editingReelId ? (
+            <div className="space-y-4 rounded-lg border border-primary/30 bg-primary/[0.02] p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="font-medium text-sm">{r.title || "Untitled"}</p>
-                  <p className="text-xs text-muted-foreground truncate max-w-md">
-                    {r.video_url}
+                  <h3 className="font-semibold">Edit reel</h3>
+                  <p className="text-sm text-muted-foreground">
+                    Video plays here. Listing shows the poster image only. Replace media
+                    anytime — old files are removed from storage.
                   </p>
                 </div>
-                <div className="flex gap-1">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={pending}
-                    onClick={() =>
-                      run(
-                        () => salonToggleReel(r.id, !r.is_published),
-                        r.is_published ? "Unpublished" : "Published"
-                      )
-                    }
-                  >
-                    {r.is_published ? "Unpublish" : "Publish"}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={pending}
-                    onClick={() => run(() => salonDeleteReel(r.id), "Deleted")}
-                  >
-                    Delete
-                  </Button>
+                <Button type="button" size="sm" variant="ghost" onClick={closeReelEditor}>
+                  Close
+                </Button>
+              </div>
+              <div className="grid gap-4 lg:grid-cols-[minmax(0,280px)_1fr]">
+                <div className="space-y-3">
+                  <label className="text-xs text-muted-foreground">Video preview</label>
+                  {editReelForm.videoPreview ? (
+                    <video
+                      key={editReelForm.videoPreview}
+                      src={editReelForm.videoPreview}
+                      poster={editReelForm.posterPreview || undefined}
+                      controls
+                      playsInline
+                      className="aspect-[9/16] max-h-[420px] w-full rounded-lg border bg-black object-contain"
+                    />
+                  ) : (
+                    <div className="flex aspect-[9/16] max-h-[280px] items-center justify-center rounded-lg border bg-muted/30 text-sm text-muted-foreground">
+                      No video
+                    </div>
+                  )}
+                </div>
+                <div className="space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <CustomerAppMediaField
+                      kind="reel-video"
+                      label="Replace video"
+                      valuePath={editReelForm.videoPath}
+                      previewUrl={editReelForm.videoPreview}
+                      disabled={pending}
+                      onChange={({ path, previewUrl }) =>
+                        setEditReelForm((f) => ({
+                          ...f,
+                          videoPath: path,
+                          videoPreview: previewUrl,
+                        }))
+                      }
+                    />
+                    <CustomerAppMediaField
+                      kind="reel-poster"
+                      label="Poster image (listing thumbnail)"
+                      valuePath={editReelForm.posterPath}
+                      previewUrl={editReelForm.posterPreview}
+                      disabled={pending}
+                      onChange={({ path, previewUrl }) =>
+                        setEditReelForm((f) => ({
+                          ...f,
+                          posterPath: path,
+                          posterPreview: previewUrl,
+                        }))
+                      }
+                    />
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <Field label="Title">
+                      <Input
+                        value={editReelForm.title}
+                        onChange={(e) =>
+                          setEditReelForm({ ...editReelForm, title: e.target.value })
+                        }
+                      />
+                    </Field>
+                    <Field label="Caption">
+                      <Input
+                        value={editReelForm.caption}
+                        onChange={(e) =>
+                          setEditReelForm({ ...editReelForm, caption: e.target.value })
+                        }
+                      />
+                    </Field>
+                  </div>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={editReelForm.isPublished}
+                      onChange={(e) =>
+                        setEditReelForm({
+                          ...editReelForm,
+                          isPublished: e.target.checked,
+                        })
+                      }
+                    />
+                    Published in customer app
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      disabled={pending || !editReelForm.videoPath.trim()}
+                      onClick={() =>
+                        run(async () => {
+                          const res = await salonUpdateReel({
+                            reelId: editingReelId,
+                            title: editReelForm.title,
+                            caption: editReelForm.caption,
+                            videoUrl: editReelForm.videoPath,
+                            posterUrl: editReelForm.posterPath || null,
+                            isPublished: editReelForm.isPublished,
+                          });
+                          if (!res.error) closeReelEditor();
+                          return res;
+                        }, "Reel updated")
+                      }
+                    >
+                      Save changes
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={pending}
+                      onClick={closeReelEditor}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={pending}
+                      onClick={() =>
+                        run(async () => {
+                          const res = await salonDeleteReel(editingReelId);
+                          if (!res.error) closeReelEditor();
+                          return res;
+                        }, "Deleted")
+                      }
+                    >
+                      Delete reel
+                    </Button>
+                  </div>
                 </div>
               </div>
-            ))}
+            </div>
+          ) : (
+            <div className="space-y-4 rounded-lg border p-4">
+              <div>
+                <h3 className="font-semibold">Add reel</h3>
+                <p className="text-sm text-muted-foreground">
+                  Upload a vertical video and a poster image. The listing shows the poster;
+                  open Edit to play the video.
+                </p>
+              </div>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <CustomerAppMediaField
+                  kind="reel-video"
+                  label="Video *"
+                  valuePath={reelForm.videoPath}
+                  previewUrl={reelForm.videoPreview}
+                  disabled={pending}
+                  onChange={({ path, previewUrl }) =>
+                    setReelForm((f) => ({
+                      ...f,
+                      videoPath: path,
+                      videoPreview: previewUrl,
+                    }))
+                  }
+                />
+                <CustomerAppMediaField
+                  kind="reel-poster"
+                  label="Poster image (shown in listing)"
+                  valuePath={reelForm.posterPath}
+                  previewUrl={reelForm.posterPreview}
+                  disabled={pending}
+                  onChange={({ path, previewUrl }) =>
+                    setReelForm((f) => ({
+                      ...f,
+                      posterPath: path,
+                      posterPreview: previewUrl,
+                    }))
+                  }
+                />
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Field label="Title">
+                  <Input
+                    value={reelForm.title}
+                    onChange={(e) => setReelForm({ ...reelForm, title: e.target.value })}
+                  />
+                </Field>
+                <Field label="Caption">
+                  <Input
+                    value={reelForm.caption}
+                    onChange={(e) => setReelForm({ ...reelForm, caption: e.target.value })}
+                  />
+                </Field>
+              </div>
+              <Button
+                disabled={pending || !reelForm.videoPath.trim()}
+                onClick={() =>
+                  run(async () => {
+                    const res = await salonAddReel({
+                      title: reelForm.title,
+                      caption: reelForm.caption,
+                      videoUrl: reelForm.videoPath,
+                      posterUrl: reelForm.posterPath || undefined,
+                    });
+                    if (!res.error) resetReelForm();
+                    return res;
+                  }, "Reel added")
+                }
+              >
+                Add reel
+              </Button>
+            </div>
+          )}
+
+          <div className="rounded-lg border overflow-x-auto">
+            <div className="border-b px-4 py-3">
+              <h3 className="font-semibold">Reels listing</h3>
+              <p className="text-xs text-muted-foreground">
+                {reels.length} reel{reels.length === 1 ? "" : "s"} · poster thumbnail only —
+                open Edit to watch video
+              </p>
+            </div>
+            <table className="w-full text-sm">
+              <thead className="bg-muted/40 text-left">
+                <tr>
+                  <th className="px-3 py-2 font-medium">Poster</th>
+                  <th className="px-3 py-2 font-medium">Title</th>
+                  <th className="px-3 py-2 font-medium">Status</th>
+                  <th className="px-3 py-2 font-medium">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reels.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="px-3 py-8 text-center text-muted-foreground">
+                      No reels yet. Add one above.
+                    </td>
+                  </tr>
+                ) : (
+                  reels.map((r) => (
+                    <tr
+                      key={r.id}
+                      className={cn(
+                        "border-t",
+                        editingReelId === r.id && "bg-primary/[0.04]"
+                      )}
+                    >
+                      <td className="px-3 py-2">
+                        {r.poster_url ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={r.poster_url}
+                            alt=""
+                            className="h-16 w-12 rounded-md object-cover border bg-muted"
+                          />
+                        ) : (
+                          <div className="flex h-16 w-12 items-center justify-center rounded-md border bg-muted/40 text-[10px] text-muted-foreground">
+                            No poster
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="font-medium">{r.title || "Untitled"}</div>
+                        {r.caption ? (
+                          <div className="text-xs text-muted-foreground line-clamp-2">
+                            {r.caption}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td className="px-3 py-2">
+                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
+                          {r.is_published ? "Published" : "Draft"}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2">
+                        <div className="flex flex-wrap gap-1">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={pending}
+                            onClick={() => openReelEditor(r.id)}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={pending}
+                            onClick={() =>
+                              run(
+                                () => salonToggleReel(r.id, !r.is_published),
+                                r.is_published ? "Unpublished" : "Published"
+                              )
+                            }
+                          >
+                            {r.is_published ? "Unpublish" : "Publish"}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={pending}
+                            onClick={() =>
+                              run(async () => {
+                                const res = await salonDeleteReel(r.id);
+                                if (!res.error && editingReelId === r.id) {
+                                  closeReelEditor();
+                                }
+                                return res;
+                              }, "Deleted")
+                            }
+                          >
+                            Delete
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
         </section>
       )}

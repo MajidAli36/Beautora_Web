@@ -1,6 +1,6 @@
-/** Local defaults so this module does not circular-import theme/index. */
-const DEFAULT_PRIMARY = "#0F766E";
-const DEFAULT_ACCENT = "#0EA5E9";
+/** Local defaults — Hair and Care Salon maroon / cream / gold. */
+const DEFAULT_PRIMARY = "#4A0A12";
+const DEFAULT_ACCENT = "#D4AF37";
 
 export type AppTheme = {
   primary: string;
@@ -45,16 +45,16 @@ export type ThemePreset = {
 export const THEME_PRESETS: ThemePreset[] = [
   {
     id: "salon",
-    name: "Salon brand",
-    description: "Uses your salon’s published primary & accent colors",
+    name: "Hair and Care",
+    description: "Default — maroon, cream & gold (salon brand)",
     primary: DEFAULT_PRIMARY,
     accent: DEFAULT_ACCENT,
-    bg: "#F4F6F8",
-    bgSoft: "#E8EEF2",
-    card: "#FFFFFF",
-    text: "#0F172A",
-    muted: "#64748B",
-    border: "#E2E8F0",
+    bg: "#F7F0E8",
+    bgSoft: "#EFE4D8",
+    card: "#FFFBF7",
+    text: "#2A0A0E",
+    muted: "#8B6B5C",
+    border: "#E0D0C0",
   },
   {
     id: "ocean",
@@ -172,7 +172,7 @@ export function buildThemeFromPreset(
     danger: "#B91C1C",
     success: "#15803D",
     warning: "#B45309",
-    overlay: preset.id === "midnight" ? "rgba(0,0,0,0.55)" : "rgba(15, 23, 42, 0.5)",
+    overlay: preset.id === "midnight" ? "rgba(0,0,0,0.55)" : "rgba(61, 21, 28, 0.45)",
   };
 }
 

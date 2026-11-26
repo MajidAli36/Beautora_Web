@@ -1,26 +1,20 @@
-# Beautora Customer Mobile
+# Hair and Care — Customer Mobile
 
-Expo / React Native app for salon **Customer Apps**.  
-Syncs only with Beautora **Customer API** (`/api/customer/v1/*`) — never marketplace or salon POS APIs directly.
+Expo / React Native app for **Hair & Care Salon** only.  
+Starts at **Register / Log in**; returning users with a saved session open the **app home** directly.
 
 ## Screens
 
 | Screen | What it does |
 |--------|----------------|
-| **Onboarding** | Profile (name + phone) → theme picker (8 looks) |
-| **Home** | Brand hero, virtual card, notifications teaser, next visit, deals/reels |
-| **Shop** | Deals + product grid (feature-flagged), pull-to-refresh |
-| **Rewards** | Virtual card + QR, **How to get points** (backend rules text), history, leaderboard |
-| **More** | Profile, Appearance, Notifications, bookings, salons, reels, WhatsApp / call |
-| **Notifications** | Salon messages + auto rules / welcome / booking tips |
-| **Appearance** | Change theme anytime |
-| **Book** | 3-step flow: salon/service → stylist/day/time → details |
-| **Bookings** | Upcoming + history with status pills |
-| **Profile** | Local profile (AsyncStorage); phone unlocks loyalty & bookings |
-| **Salons** | Assigned locations with call / book |
-| **Reels** | Full-screen vertical feed |
-
-Pull-to-refresh on Home / Shop / Rewards / More re-runs `syncCustomerAppBundle()`.
+| **Register** | Full name, phone (+ country code), email, 6-digit PIN → theme |
+| **Login** | Phone or email + 6-digit PIN (server session token) |
+| **Home** | Brand hero, virtual card, notifications, next visit, deals/reels |
+| **Shop** | Deals + products from App catalog |
+| **Rewards** | Virtual card + QR, points rules, history, leaderboard |
+| **More** | Profile, Appearance, Notifications, bookings, Log out |
+| **Reels** | Full-screen vertical feed from App reels |
+| **Book** | Online appointments via Customer API |
 
 ## Setup
 
@@ -29,60 +23,30 @@ cd apps/customer-mobile
 cp .env.example .env
 ```
 
-```env
-EXPO_PUBLIC_API_URL=http://YOUR_LAN_IP:3000
-EXPO_PUBLIC_APP_SLUG=your-published-app-slug
-```
+Env files (separate by mode):
 
-Use your machine LAN IP (not `localhost`) when testing on a physical phone.
+| File | Used when | API |
+|------|-----------|-----|
+| `.env.development` | `npx expo start` | `http://localhost:3000` |
+| `.env.production` | EAS build / `expo export` | `http://158.220.118.8` |
+
+| Variable | Meaning |
+|----------|---------|
+| `EXPO_PUBLIC_API_URL` | Beautora Next.js origin (no trailing slash). |
+| `EXPO_PUBLIC_APP_SLUG` | Locked Customer App slug (`hair-care` for Hair & Care). |
 
 ```bash
 npm install
-npx expo start
+npx expo start --clear
 ```
 
-## API contract
+## Before opening the app
 
-Every request sends:
+1. Salon publishes the Customer App in Beautora (`/customer-app` → Publish)  
+2. Point `EXPO_PUBLIC_API_URL` at your running Beautora server  
+3. Open the mobile app → Register or Log in  
 
-- Query: `?app=<slug>`
-- Header: `x-beautora-app-slug: <slug>`
+## Notes
 
-Slug must be a **published** customer app. Draft/suspended → 403.
-
-Loyalty QR redeem:
-
-- `GET /api/customer/v1/loyalty/qr?phone=` → signed QR payload
-- `POST /api/customer/v1/loyalty/redeem` `{ token, points }` → deduct points (salon desk)
-
-Notifications:
-
-- `GET /api/customer/v1/notifications` → salon + system how-to rules
-
-## App structure
-
-```
-app/
-  (tabs)/          Home · Shop · Rewards · More
-  onboarding.tsx   Profile + theme
-  appearance.tsx
-  notifications.tsx
-  book.tsx
-  bookings.tsx
-  profile.tsx
-  reels.tsx
-  salons.tsx
-src/
-  api/             Typed Customer API client + bundle sync
-  context/         AppProvider (config, theme, profile, loyalty)
-  components/      UI kit + LoyaltyCard
-  storage/         Profile, preferences, notification read state
-  theme/           Presets + brand-aware colors
-```
-
-## Salon dashboard (web)
-
-Under **Customer app**:
-
-- **Points & rules** — set earn/redeem numbers + customer-facing note
-- **Notifications** — publish inbox messages (requires DB migration `20261116120000_customer_app_notifications.sql`)
+- Restart Expo with `--clear` after changing `.env`.  
+- Publish status must be **published** or the app cannot sync catalog data.

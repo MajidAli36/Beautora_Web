@@ -49,10 +49,11 @@ export async function platformGetCustomerAppDetail(appId: string) {
   };
 }
 
+/** Enable app for a store — slug is auto-derived from the organization and locked. */
 export async function platformEnableCustomerApp(
   organizationId: string,
   appName?: string
-): Promise<ActionResult & { appId?: string }> {
+): Promise<ActionResult & { appId?: string; slug?: string }> {
   const user = await requirePlatformAdmin();
   try {
     const app = await enableCustomerAppForOrg({
@@ -62,7 +63,7 @@ export async function platformEnableCustomerApp(
     });
     revalidatePath("/platform/customer-apps");
     revalidatePath("/customer-app");
-    return { success: true, appId: app.id };
+    return { success: true, appId: app.id, slug: app.slug };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Failed to enable app" };
   }

@@ -10,6 +10,7 @@ import {
   Screen,
   StatusPill,
 } from "../src/components/ui";
+import { QuickNav } from "../src/components/QuickNav";
 import { bookingStatusMeta, formatDateTime } from "../src/lib/format";
 
 export default function BookingsScreen() {
@@ -29,7 +30,15 @@ export default function BookingsScreen() {
 
   return (
     <Screen onRefresh={() => void refresh()} refreshing={syncing}>
-      <Text style={{ fontSize: 24, fontWeight: "800", color: theme.text }}>My bookings</Text>
+      <Text style={{ fontSize: 24, fontWeight: "800", color: theme.text }}>
+        My bookings
+      </Text>
+
+      <PrimaryButton
+        label="Back to home"
+        onPress={() => router.replace("/(tabs)")}
+      />
+      <QuickNav />
 
       {!profile.phone ? (
         <EmptyState
@@ -59,7 +68,9 @@ export default function BookingsScreen() {
 
       {upcoming.length ? (
         <>
-          <Text style={{ fontWeight: "800", color: theme.text, marginTop: 6 }}>Upcoming</Text>
+          <Text style={{ fontWeight: "800", color: theme.text, marginTop: 6 }}>
+            Upcoming
+          </Text>
           {upcoming.map((b) => {
             const meta = bookingStatusMeta(b.status);
             return (
@@ -73,7 +84,13 @@ export default function BookingsScreen() {
                   }}
                 >
                   <View style={{ flex: 1 }}>
-                    <Text style={{ fontWeight: "800", fontSize: 16, color: theme.text }}>
+                    <Text
+                      style={{
+                        fontWeight: "800",
+                        fontSize: 16,
+                        color: theme.text,
+                      }}
+                    >
                       {formatDateTime(b.scheduled_at)}
                     </Text>
                     <Muted>{salonName(b.organization_id)}</Muted>
@@ -94,7 +111,9 @@ export default function BookingsScreen() {
 
       {past.length ? (
         <>
-          <Text style={{ fontWeight: "800", color: theme.text, marginTop: 6 }}>History</Text>
+          <Text style={{ fontWeight: "800", color: theme.text, marginTop: 6 }}>
+            History
+          </Text>
           {past.map((b) => {
             const meta = bookingStatusMeta(b.status);
             return (
@@ -122,9 +141,18 @@ export default function BookingsScreen() {
         </>
       ) : null}
 
-      {profile.phone && bookings.length > 0 ? (
-        <OutlineButton label="Book another visit" onPress={() => router.push("/book")} />
-      ) : null}
+      <View style={{ gap: 10, marginTop: 4 }}>
+        {profile.phone && bookings.length > 0 ? (
+          <OutlineButton
+            label="Book another visit"
+            onPress={() => router.push("/book")}
+          />
+        ) : null}
+        <PrimaryButton
+          label="Back to home"
+          onPress={() => router.replace("/(tabs)")}
+        />
+      </View>
     </Screen>
   );
 }

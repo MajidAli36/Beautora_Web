@@ -12,7 +12,13 @@ export type AppCustomer = {
   notes: string | null;
   is_active: boolean;
   created_at: string;
+  user_code?: string | null;
+  username?: string | null;
+  card_number?: string | null;
 };
+
+const APP_CUSTOMER_COLS =
+  "id, customer_app_id, organization_id, first_name, last_name, phone, email, salon_customer_id, notes, is_active, created_at, user_code, username, card_number";
 
 export type AppProduct = {
   id: string;
@@ -122,6 +128,30 @@ export async function upsertAppCustomer(input: {
     .maybeSingle();
 
   if (existing) {
+    const needsIdentity =
+      !existing.user_code || !existing.username || !existing.card_number;
+    let identityPatch: Record<string, string> = {};
+    if (needsIdentity) {
+      const { allocateCustomerIdentity } = await import(
+        "@/lib/customer-apps/customer-identity"
+      );
+      const { data: appRow } = await admin
+        .from("customer_apps")
+        .select("slug")
+        .eq("id", input.customerAppId)
+        .maybeSingle();
+      const identity = await allocateCustomerIdentity({
+        customerAppId: input.customerAppId,
+        firstName: input.firstName.trim() || existing.first_name || "Guest",
+        lastName: input.lastName?.trim() ?? existing.last_name ?? "",
+        appSlug: appRow?.slug ? String(appRow.slug) : null,
+      });
+      identityPatch = {
+        ...(existing.user_code ? {} : { user_code: identity.userCode }),
+        ...(existing.username ? {} : { username: identity.username }),
+        ...(existing.card_number ? {} : { card_number: identity.cardNumber }),
+      };
+    }
     const { data, error } = await admin
       .from("customer_app_customers")
       .update({
@@ -134,31 +164,48 @@ export async function upsertAppCustomer(input: {
             : existing.salon_customer_id,
         notes: input.notes ?? existing.notes,
         is_active: true,
+        ...identityPatch,
       })
       .eq("id", existing.id)
-      .select(
-        "id, customer_app_id, organization_id, first_name, last_name, phone, email, salon_customer_id, notes, is_active, created_at"
-      )
+      .select(APP_CUSTOMER_COLS)
       .single();
     if (error) throw new Error(error.message);
     return data as AppCustomer;
   }
+
+  const { allocateCustomerIdentity } = await import(
+    "@/lib/customer-apps/customer-identity"
+  );
+  const { data: appRow } = await admin
+    .from("customer_apps")
+    .select("slug")
+    .eq("id", input.customerAppId)
+    .maybeSingle();
+  const firstName = input.firstName.trim() || "Guest";
+  const lastName = input.lastName?.trim() || "";
+  const identity = await allocateCustomerIdentity({
+    customerAppId: input.customerAppId,
+    firstName,
+    lastName,
+    appSlug: appRow?.slug ? String(appRow.slug) : null,
+  });
 
   const { data, error } = await admin
     .from("customer_app_customers")
     .insert({
       customer_app_id: input.customerAppId,
       organization_id: input.organizationId,
-      first_name: input.firstName.trim() || "Guest",
-      last_name: input.lastName?.trim() || "",
+      first_name: firstName,
+      last_name: lastName,
       phone,
       email: input.email?.trim() || null,
       salon_customer_id: input.salonCustomerId ?? null,
       notes: input.notes ?? null,
+      user_code: identity.userCode,
+      username: identity.username,
+      card_number: identity.cardNumber,
     })
-    .select(
-      "id, customer_app_id, organization_id, first_name, last_name, phone, email, salon_customer_id, notes, is_active, created_at"
-    )
+    .select(APP_CUSTOMER_COLS)
     .single();
   if (error) throw new Error(error.message);
   return data as AppCustomer;
@@ -570,6 +617,11 @@ export async function awardTypedPoints(input: {
   // Balance for this phone overall (latest balance_after)
   const currentBalance = history[0] ? Number(history[0].balance_after) : 0;
   const balanceAfter = currentBalance + input.delta;
+  if (balanceAfter < 0) {
+    throw new Error(
+      `Insufficient points (balance ${currentBalance}, requested ${Math.abs(input.delta)}).`
+    );
+  }
   const { error } = await admin.from("customer_app_loyalty_ledger").insert({
     customer_app_id: input.customerAppId,
     organization_id: input.organizationId,

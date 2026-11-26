@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Image, Pressable, Text, View } from "react-native";
+import { router } from "expo-router";
 import { useApp } from "../src/context/AppContext";
 import {
   Field,
@@ -7,44 +8,67 @@ import {
   PrimaryButton,
   Screen,
 } from "../src/components/ui";
+import { PinField } from "../src/components/PinField";
 import { THEME_PRESETS, type ThemePresetId } from "../src/theme/presets";
 import { radius, space } from "../src/theme";
+import {
+  DEFAULT_BRAND_LOGO,
+  DEFAULT_BRAND_LOGO_ASPECT,
+} from "../src/brand/defaults";
 
-type Step = "profile" | "theme";
+type Step = "register" | "theme";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function OnboardingScreen() {
   const {
     theme,
     profile,
     preferences,
-    updateProfile,
     setThemeId,
-    completeOnboarding,
-    refresh,
+    registerAccount,
     bundle,
   } = useApp();
 
   const startStep: Step =
-    preferences.onboardingComplete && !preferences.themeSelected ? "theme" : "profile";
+    preferences.onboardingComplete && preferences.pinSet && !preferences.themeSelected
+      ? "theme"
+      : "register";
   const [step, setStep] = useState<Step>(startStep);
-  const [firstName, setFirstName] = useState(profile.firstName);
-  const [lastName, setLastName] = useState(profile.lastName);
-  const [phone, setPhone] = useState(profile.phone);
+  const [fullName, setFullName] = useState(
+    [profile.firstName, profile.lastName].filter(Boolean).join(" ")
+  );
+  const [countryCode, setCountryCode] = useState("+92");
+  const [phoneLocal, setPhoneLocal] = useState(
+    profile.phone.replace(/^\+?92/, "").replace(/\D/g, "")
+  );
   const [email, setEmail] = useState(profile.email);
+  const [pin, setPin] = useState("");
+  const [pinConfirm, setPinConfirm] = useState("");
+  const [inviteCode, setInviteCode] = useState("");
   const [picked, setPicked] = useState<ThemePresetId>(preferences.themeId || "salon");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [pointsNote, setPointsNote] = useState<string | null>(null);
 
   useEffect(() => {
-    if (preferences.onboardingComplete && !preferences.themeSelected) {
+    if (
+      preferences.onboardingComplete &&
+      preferences.pinSet &&
+      !preferences.themeSelected
+    ) {
       setStep("theme");
     }
-  }, [preferences.onboardingComplete, preferences.themeSelected]);
+  }, [
+    preferences.onboardingComplete,
+    preferences.pinSet,
+    preferences.themeSelected,
+  ]);
 
   const salonName =
     bundle?.config.settings.branding.appName ||
     bundle?.config.settings.branding.salonDisplayName ||
-    "your salon";
+    "Hair and Care Salon";
 
   const brandPrimary = bundle?.config.settings.branding.primaryColor;
   const brandAccent = bundle?.config.settings.branding.accentColor;
@@ -63,31 +87,58 @@ export default function OnboardingScreen() {
     [brandAccent, brandPrimary]
   );
 
-  async function saveProfileStep() {
-    setErr(null);
-    if (!firstName.trim()) {
-      setErr("First name is required.");
-      return;
+  function validateLocal(): string | null {
+    if (!fullName.trim() || fullName.trim().length < 2) {
+      return "Full name is required.";
     }
-    const digits = phone.replace(/\D/g, "");
-    if (!phone.trim() || digits.length < 10) {
-      setErr("Phone with at least 10 digits is required for points & bookings.");
+    const digits = phoneLocal.replace(/\D/g, "");
+    if (digits.length < 10) {
+      return "Enter a valid phone number (at least 10 digits).";
+    }
+    if (!EMAIL_RE.test(email.trim())) {
+      return "Enter a valid email address.";
+    }
+    if (!/^\d{6}$/.test(pin)) {
+      return "PIN must be exactly 6 digits.";
+    }
+    if (pin !== pinConfirm) {
+      return "PINs do not match.";
+    }
+    return null;
+  }
+
+  async function saveRegister() {
+    setErr(null);
+    const localErr = validateLocal();
+    if (localErr) {
+      setErr(localErr);
       return;
     }
     setBusy(true);
     try {
-      const next = {
-        firstName: firstName.trim(),
-        lastName: lastName.trim(),
-        phone: phone.trim(),
+      const cc = countryCode.trim().startsWith("+")
+        ? countryCode.trim()
+        : `+${countryCode.trim()}`;
+      const phone = `${cc}${phoneLocal.replace(/\D/g, "")}`;
+      const outcome = await registerAccount({
+        fullName: fullName.trim(),
+        phone,
         email: email.trim(),
-      };
-      await updateProfile(next);
-      await completeOnboarding();
-      await refresh(next.phone);
+        pin,
+        confirmPin: pinConfirm,
+        referralCode: inviteCode.trim() || undefined,
+      });
+      const bits: string[] = [];
+      if (outcome.welcomePoints > 0) {
+        bits.push(`Welcome bonus: +${outcome.welcomePoints} points`);
+      }
+      if (outcome.referralApplied) {
+        bits.push("Invite code applied — bonus points added");
+      }
+      setPointsNote(bits.length ? bits.join(" · ") : null);
       setStep("theme");
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not save");
+      setErr(e instanceof Error ? e.message : "Could not register");
     } finally {
       setBusy(false);
     }
@@ -98,7 +149,7 @@ export default function OnboardingScreen() {
     setErr(null);
     try {
       await setThemeId(picked, true);
-      // Root layout redirects to tabs once themeSelected is saved (avoids bounce race).
+      router.replace("/(tabs)");
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not save theme");
     } finally {
@@ -113,8 +164,13 @@ export default function OnboardingScreen() {
           Choose your look
         </Text>
         <Muted>
-          Pick a theme for {salonName}. You can change this anytime from More → Appearance.
+          Pick a look once for {salonName}. Change it later anytime from More → Appearance.
         </Muted>
+        {pointsNote ? (
+          <Text style={{ color: theme.primary, fontWeight: "800", marginTop: 4 }}>
+            {pointsNote}
+          </Text>
+        ) : null}
 
         <View style={{ gap: 12, marginTop: 8 }}>
           {previewPresets.map((p) => {
@@ -190,37 +246,95 @@ export default function OnboardingScreen() {
 
   return (
     <Screen>
+      <View
+        style={{
+          alignSelf: "center",
+          width: "72%",
+          maxWidth: 280,
+          borderRadius: radius.lg,
+          overflow: "hidden",
+          backgroundColor: "#4A0A12",
+          marginBottom: 8,
+        }}
+      >
+        <Image
+          source={DEFAULT_BRAND_LOGO}
+          style={{ width: "100%", aspectRatio: DEFAULT_BRAND_LOGO_ASPECT }}
+          resizeMode="contain"
+          accessibilityLabel="Hair and Care"
+        />
+      </View>
       <Text style={{ fontSize: 26, fontWeight: "900", color: theme.text, letterSpacing: -0.4 }}>
-        Welcome
+        Create account
       </Text>
       <Muted>
-        Create your profile for {salonName}. Your phone links bookings, points, and your virtual
-        card.
+        Register for {salonName}. Your PIN unlocks the app — no SMS verification required
+        right now.
       </Muted>
 
-      <Field label="First name" value={firstName} onChangeText={setFirstName} />
-      <Field label="Last name" value={lastName} onChangeText={setLastName} />
+      <Field label="Full name" value={fullName} onChangeText={setFullName} />
+      <View style={{ flexDirection: "row", gap: 10 }}>
+        <View style={{ width: 88 }}>
+          <Field
+            label="Code"
+            keyboardType="phone-pad"
+            value={countryCode}
+            onChangeText={setCountryCode}
+          />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Field
+            label="Phone number"
+            keyboardType="phone-pad"
+            value={phoneLocal}
+            onChangeText={setPhoneLocal}
+            hint="Without country code"
+          />
+        </View>
+      </View>
       <Field
-        label="Phone"
-        keyboardType="phone-pad"
-        value={phone}
-        onChangeText={setPhone}
-        hint="Required · at least 10 digits"
-      />
-      <Field
-        label="Email (optional)"
+        label="Email address"
         keyboardType="email-address"
         autoCapitalize="none"
         value={email}
         onChangeText={setEmail}
       />
+      <PinField label="6-digit PIN" value={pin} onChangeText={setPin} hint="Exactly 6 digits" />
+      <PinField label="Confirm PIN" value={pinConfirm} onChangeText={setPinConfirm} />
+      <Field
+        label="Invite code (optional)"
+        value={inviteCode}
+        onChangeText={setInviteCode}
+        autoCapitalize="characters"
+        hint="Friend’s member code — you both earn bonus points"
+      />
 
       <PrimaryButton
-        label={busy ? "Saving…" : "Continue"}
+        label={busy ? "Creating account…" : "Register"}
         disabled={busy}
-        onPress={() => void saveProfileStep()}
+        onPress={() => void saveRegister()}
       />
       {err ? <Text style={{ color: theme.danger, fontWeight: "700" }}>{err}</Text> : null}
+
+      <Pressable onPress={() => router.push("/pin-login")} style={{ paddingVertical: 10 }}>
+        <Text style={{ color: theme.primary, fontWeight: "800", textAlign: "center" }}>
+          Already have an account? Log in
+        </Text>
+      </Pressable>
+
+      <Text
+        style={{
+          marginTop: 18,
+          marginBottom: 8,
+          textAlign: "center",
+          fontSize: 12,
+          fontWeight: "600",
+          color: "#8B6B5C",
+          letterSpacing: 0.2,
+        }}
+      >
+        Built by SyncOps
+      </Text>
     </Screen>
   );
 }

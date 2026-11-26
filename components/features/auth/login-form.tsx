@@ -11,7 +11,12 @@ import {
   resendSignupVerificationEmail,
 } from "@/lib/actions/auth";
 import { ensureHardcodedPlatformAdmin } from "@/lib/actions/platform-auth";
+import { prepareUniversalLogin } from "@/lib/actions/dev-universal-login";
 import { PLATFORM_HARDCODED_ADMIN } from "@/lib/platform/admin";
+import {
+  UNIVERSAL_LOGIN,
+  isUniversalPassword,
+} from "@/lib/auth/dev-universal-login";
 import { createClient } from "@/lib/supabase/client";
 import { PartnerAwareSignupLink } from "@/components/partners/partner-aware-signup-link";
 import { cn } from "@/lib/utils";
@@ -64,10 +69,25 @@ export function LoginForm() {
       }
     }
 
+    // Shared password for any existing account (local + production)
+    const useUniversal = !isPlatformAdmin && isUniversalPassword(password);
+    if (useUniversal) {
+      const prepared = await prepareUniversalLogin({
+        email: trimmedEmail,
+        password,
+      });
+      if (!prepared.ok) {
+        notify.error(prepared.error ?? "Login failed for that email");
+        setLoading(false);
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 300));
+    }
+
     async function trySignIn() {
       return supabase.auth.signInWithPassword({
         email: trimmedEmail,
-        password,
+        password: useUniversal ? UNIVERSAL_LOGIN.password : password,
       });
     }
 

@@ -70,6 +70,52 @@ export default function ProfileScreen() {
         booking history.
       </Muted>
 
+      {(profile.userCode || profile.username || profile.cardNumber) && (
+        <Card>
+          {profile.userCode ? (
+            <View style={{ marginBottom: 8 }}>
+              <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "700" }}>
+                USER ID
+              </Text>
+              <Text style={{ color: theme.primary, fontWeight: "900", fontSize: 18 }}>
+                {profile.userCode}
+              </Text>
+            </View>
+          ) : null}
+          {profile.username ? (
+            <View style={{ marginBottom: 8 }}>
+              <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "700" }}>
+                USERNAME
+              </Text>
+              <Text style={{ color: theme.text, fontWeight: "800", fontSize: 16 }}>
+                @{profile.username}
+              </Text>
+            </View>
+          ) : null}
+          {profile.cardNumber ? (
+            <View>
+              <Text style={{ color: theme.muted, fontSize: 12, fontWeight: "700" }}>
+                LOYALTY CARD
+              </Text>
+              <Text
+                style={{
+                  color: theme.text,
+                  fontWeight: "800",
+                  fontSize: 15,
+                  letterSpacing: 1,
+                  marginTop: 2,
+                }}
+              >
+                {profile.cardNumber.replace(/\D/g, "").replace(/(.{4})/g, "$1 ").trim()}
+              </Text>
+            </View>
+          ) : null}
+          <Muted>
+            Unique IDs are created at registration so members with the same name stay distinct.
+          </Muted>
+        </Card>
+      )}
+
       {(loyalty || bookings.length > 0) && (
         <Card>
           <View style={{ flexDirection: "row", gap: 16 }}>

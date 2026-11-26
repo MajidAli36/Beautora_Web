@@ -26,17 +26,22 @@ export function PlatformCustomerAppsPanel({
   const [q, setQ] = useState("");
   const [orgId, setOrgId] = useState(orgsWithoutApp[0]?.id ?? "");
 
+  const selectedOrg = orgsWithoutApp.find((o) => o.id === orgId);
+
   const filtered = apps.filter((a) => {
     const hay = `${a.display_name} ${a.organizationName} ${a.slug} ${a.status}`.toLowerCase();
     return !q.trim() || hay.includes(q.trim().toLowerCase());
   });
 
-  function run(fn: () => Promise<{ error?: string; success?: boolean }>, okMsg: string) {
+  function run(
+    fn: () => Promise<{ error?: string; success?: boolean; slug?: string }>,
+    okMsg: string
+  ) {
     start(async () => {
       const res = await fn();
       if (res.error) toast.error(res.error);
       else {
-        toast.success(okMsg);
+        toast.success(res.slug ? `${okMsg} · slug ${res.slug}` : okMsg);
         router.refresh();
       }
     });
@@ -49,6 +54,7 @@ export function PlatformCustomerAppsPanel({
         <p className="text-sm text-muted-foreground">
           Super Admin enables a salon&apos;s branded customer app. Starts in{" "}
           <strong>setup required</strong> (draft) — not live until published.
+          The public API slug is set automatically from the store and locked afterward.
         </p>
         <div className="flex flex-wrap gap-2 items-end">
           <div className="min-w-[220px] flex-1">
@@ -69,11 +75,21 @@ export function PlatformCustomerAppsPanel({
                 ))
               )}
             </select>
+            {selectedOrg ? (
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                App slug will be locked as{" "}
+                <code className="rounded bg-muted px-1">{selectedOrg.slug}</code>{" "}
+                (from this store)
+              </p>
+            ) : null}
           </div>
           <Button
             disabled={!orgId || pending}
             onClick={() =>
-              run(() => platformEnableCustomerApp(orgId), "Customer app enabled (draft)")
+              run(
+                () => platformEnableCustomerApp(orgId),
+                "Customer app enabled (draft)"
+              )
             }
           >
             Enable app

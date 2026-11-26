@@ -13,5 +13,6 @@ export async function GET(request: Request) {
     settings: ctx.settings,
   });
 
-  return jsonCached({ notifications }, 30);
+  // Short cache — salon can push product/deal/rules alerts anytime
+  return jsonCached({ notifications }, 10);
 }

@@ -51,6 +51,9 @@ export type SalonRow = {
   phone: string | null;
   tagline: string | null;
   address?: string | null;
+  booking_advance_amount?: number | null;
+  booking_advance_percent?: number | null;
+  booking_payment_instructions?: string | null;
 };
 
 export type ServiceRow = {

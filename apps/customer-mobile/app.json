@@ -1,23 +1,41 @@
 {
   "expo": {
-    "name": "Beautora Customer",
-    "slug": "beautora-customer",
+    "name": "Hair and Care",
+    "slug": "hair-and-care-customer",
     "version": "1.0.0",
     "orientation": "portrait",
-    "scheme": "beautora-customer",
+    "scheme": "hairandcare",
     "userInterfaceStyle": "light",
-    "newArchEnabled": true,
+    "icon": "./assets/hair-and-care-logo.png",
+    "splash": {
+      "image": "./assets/hair-and-care-logo.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#4A0A12"
+    },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "app.beautora.customer"
+      "bundleIdentifier": "app.hairandcare.customer"
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#0F766E"
+        "foregroundImage": "./assets/hair-and-care-logo.png",
+        "backgroundColor": "#4A0A12"
       },
-      "package": "app.beautora.customer"
+      "package": "app.hairandcare.customer"
     },
-    "plugins": ["expo-router"],
+    "plugins": [
+      "expo-router",
+      "expo-asset",
+      "expo-font",
+      "expo-secure-store",
+      "expo-video",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Hair and Care to upload your payment screenshot for booking advances."
+        }
+      ]
+    ],
     "experiments": {
       "typedRoutes": true
     }

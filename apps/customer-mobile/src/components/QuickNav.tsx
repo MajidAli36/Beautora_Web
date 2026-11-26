@@ -1,0 +1,70 @@
+import { router, type Href } from "expo-router";
+import { Pressable, Text, View } from "react-native";
+import { useApp } from "../context/AppContext";
+
+type NavItem = {
+  label: string;
+  href: Href;
+};
+
+const ITEMS: NavItem[] = [
+  { label: "Home", href: "/(tabs)" },
+  { label: "Book", href: "/book" },
+  { label: "Shop", href: "/(tabs)/shop" },
+  { label: "Rewards", href: "/(tabs)/rewards" },
+  { label: "More", href: "/(tabs)/more" },
+];
+
+/** In-page shortcuts so stack screens (no tab bar) can reach main tabs. */
+export function QuickNav({ active }: { active?: string }) {
+  const { theme, bundle } = useApp();
+  const features = bundle?.config.settings.features ?? {};
+  const items = ITEMS.filter((item) => {
+    if (item.label === "Rewards") {
+      return Boolean(features.loyalty || features.leaderboard);
+    }
+    return true;
+  });
+
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        flexWrap: "wrap",
+        gap: 8,
+      }}
+    >
+      {items.map((item) => {
+        const isActive = active?.toLowerCase() === item.label.toLowerCase();
+        return (
+          <Pressable
+            key={item.label}
+            onPress={() =>
+              item.label === "Home"
+                ? router.replace(item.href)
+                : router.push(item.href)
+            }
+            style={{
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              borderRadius: 10,
+              borderWidth: 1,
+              borderColor: isActive ? theme.primary : theme.border,
+              backgroundColor: isActive ? `${theme.primary}14` : theme.card,
+            }}
+          >
+            <Text
+              style={{
+                fontWeight: "800",
+                fontSize: 12,
+                color: isActive ? theme.primary : theme.text,
+              }}
+            >
+              {item.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}

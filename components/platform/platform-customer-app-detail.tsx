@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -30,6 +30,10 @@ export function PlatformCustomerAppDetail({
   const router = useRouter();
   const [pending, start] = useTransition();
   const [draft, setDraft] = useState(initialDraft);
+
+  useEffect(() => {
+    setDraft(initialDraft);
+  }, [initialDraft]);
 
   function patchBranding<K extends keyof CustomerAppSettings["branding"]>(
     key: K,
@@ -95,9 +99,13 @@ export function PlatformCustomerAppDetail({
       <section className="rounded-lg border p-4 space-y-2">
         <h2 className="font-semibold">Overview</h2>
         <p className="text-sm text-muted-foreground">
-          Salon: <strong>{orgName}</strong> · Slug: <code>{app.slug}</code> · Status:{" "}
+          Salon: <strong>{orgName}</strong> · Locked slug: <code>{app.slug}</code> · Status:{" "}
           <strong className="capitalize">{app.status.replace(/_/g, " ")}</strong>
           {publishedAt ? ` · Published ${new Date(publishedAt).toLocaleString()}` : ""}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          Slug is set automatically from the store on enable and used by the mobile app /
+          Customer API. It is not editable.
         </p>
         <ul className="grid gap-1 sm:grid-cols-2">
           {checklist.map((c) => (

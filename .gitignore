@@ -70,5 +70,10 @@ next-env.d.ts
 .turbo
 .cache
 
+# Expo (customer-mobile and any Expo apps)
+.expo/
+**/.expo/
+apps/customer-mobile/.expo-web-test/
+
 # Misc
 *.local

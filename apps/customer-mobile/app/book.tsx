@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Text, View } from "react-native";
+import { Image, Platform, Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
-import { createBooking, fetchStaff } from "../src/api/client";
+import * as ImagePicker from "expo-image-picker";
+import {
+  createBooking,
+  fetchStaff,
+  fetchStaffAvailability,
+  type AvailabilitySlot,
+} from "../src/api/client";
 import type { StaffRow } from "../src/api/types";
 import { useApp } from "../src/context/AppContext";
 import {
@@ -17,22 +23,67 @@ import {
   SectionHeader,
 } from "../src/components/ui";
 import {
-  TIME_SLOTS,
-  buildDayOptions,
+  BookingDatePicker,
+  bookingDateBounds,
+} from "../src/components/BookingDatePicker";
+import {
+  calculateRequiredAdvance,
   combineLocalDateTime,
+  formatDayLabel,
   formatMoney,
+  toLocalDateKey,
 } from "../src/lib/format";
 
+const MAX_PROOF_BYTES = 5 * 1024 * 1024;
+
+function defaultBookDateKey() {
+  const today = toLocalDateKey(new Date());
+  const hour = new Date().getHours();
+  // After 6pm, default to tomorrow (same idea as web booking).
+  if (hour >= 18) {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return toLocalDateKey(d);
+  }
+  return today;
+}
+
+async function uriToDataUrl(uri: string, mimeFallback: string): Promise<string | null> {
+  try {
+    const res = await fetch(uri);
+    const blob = await res.blob();
+    if (!blob.size) return null;
+    if (blob.size > MAX_PROOF_BYTES) return null;
+    const mime = blob.type || mimeFallback;
+    const buffer = await blob.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 1) {
+      binary += String.fromCharCode(bytes[i]!);
+    }
+    const b64 =
+      typeof btoa === "function"
+        ? btoa(binary)
+        : Buffer.from(bytes).toString("base64");
+    return `data:${mime};base64,${b64}`;
+  } catch {
+    return null;
+  }
+}
+
 export default function BookScreen() {
-  const { ready, bundle, theme, profile, updateProfile, refresh } = useApp();
+  const { ready, bundle, theme, profile, updateProfile, refresh, showFlash } =
+    useApp();
   const [staff, setStaff] = useState<StaffRow[]>([]);
   const [loadingStaff, setLoadingStaff] = useState(false);
   const [orgId, setOrgId] = useState("");
   const [serviceId, setServiceId] = useState("");
   const [staffId, setStaffId] = useState("");
-  const days = useMemo(() => buildDayOptions(14), []);
-  const [dateKey, setDateKey] = useState(days[0]?.key ?? "");
-  const [timeSlot, setTimeSlot] = useState(TIME_SLOTS[1]);
+  const dateBounds = useMemo(() => bookingDateBounds(30), []);
+  const [dateKey, setDateKey] = useState(defaultBookDateKey);
+  const [slots, setSlots] = useState<AvailabilitySlot[]>([]);
+  const [slotsLoading, setSlotsLoading] = useState(false);
+  const [selectedIso, setSelectedIso] = useState("");
   const [notes, setNotes] = useState("");
   const [firstName, setFirstName] = useState(profile.firstName);
   const [lastName, setLastName] = useState(profile.lastName);
@@ -41,6 +92,9 @@ export default function BookScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [proofPreview, setProofPreview] = useState<string | null>(null);
+  const [proofBase64, setProofBase64] = useState<string | null>(null);
+  const [proofName, setProofName] = useState("payment-proof.jpg");
 
   const salons = bundle?.salons ?? [];
   const services = useMemo(
@@ -51,6 +105,17 @@ export default function BookScreen() {
   const selectedService = services.find((s) => s.id === serviceId);
   const selectedSalon = salons.find((s) => s.id === orgId);
   const selectedStaff = staff.find((s) => s.id === staffId);
+  const requiredAdvance = useMemo(
+    () =>
+      calculateRequiredAdvance(Number(selectedService?.price) || 0, selectedSalon),
+    [selectedSalon, selectedService?.price]
+  );
+
+  useEffect(() => {
+    setProofPreview(null);
+    setProofBase64(null);
+    setProofName("payment-proof.jpg");
+  }, [orgId, serviceId]);
 
   useEffect(() => {
     setFirstName(profile.firstName);
@@ -94,6 +159,97 @@ export default function BookScreen() {
     }
   }, [services, serviceId]);
 
+  useEffect(() => {
+    if (!orgId || !staffId || !serviceId || !dateKey) {
+      setSlots([]);
+      setSelectedIso("");
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      setSlotsLoading(true);
+      try {
+        const res = await fetchStaffAvailability({
+          organizationId: orgId,
+          date: dateKey,
+          staffId,
+          serviceIds: [serviceId],
+        });
+        if (cancelled) return;
+        setSlots(res.slots ?? []);
+        setSelectedIso((prev) => {
+          const stillOpen = (res.slots ?? []).some(
+            (s) => s.iso === prev && s.available
+          );
+          if (stillOpen) return prev;
+          const firstOpen = (res.slots ?? []).find((s) => s.available);
+          return firstOpen?.iso || "";
+        });
+      } catch {
+        if (!cancelled) {
+          setSlots([]);
+          setSelectedIso("");
+        }
+      } finally {
+        if (!cancelled) setSlotsLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [orgId, staffId, serviceId, dateKey]);
+
+  const selectedSlot = slots.find((s) => s.iso === selectedIso && s.available);
+  const openSlotCount = slots.filter((s) => s.available).length;
+  const bookedSlotCount = slots.filter((s) => s.booked || !s.available).length;
+  const advanceReady = requiredAdvance <= 0 || Boolean(proofBase64);
+
+  async function pickPaymentProof() {
+    setLocalError(null);
+    if (Platform.OS !== "web") {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        setLocalError("Allow photo access to upload your payment screenshot.");
+        return;
+      }
+    }
+    const picked = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      quality: 0.85,
+      base64: true,
+    });
+    if (picked.canceled || !picked.assets?.[0]) return;
+    const asset = picked.assets[0];
+    if ((asset.fileSize ?? 0) > MAX_PROOF_BYTES) {
+      setLocalError("Screenshot must be 5 MB or smaller.");
+      return;
+    }
+    const mime =
+      asset.mimeType ||
+      (asset.uri.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg");
+    let dataUrl = asset.base64
+      ? `data:${mime};base64,${asset.base64}`
+      : null;
+    // Web / some devices omit base64 — convert from the picked URI.
+    if (!dataUrl) {
+      dataUrl = await uriToDataUrl(asset.uri, mime);
+    }
+    if (!dataUrl) {
+      setLocalError("Could not read that image. Try another screenshot.");
+      return;
+    }
+    const b64Part = dataUrl.split(",")[1] || "";
+    if (b64Part.length * 0.75 > MAX_PROOF_BYTES) {
+      setLocalError("Screenshot must be 5 MB or smaller.");
+      return;
+    }
+    setProofPreview(asset.uri);
+    setProofBase64(dataUrl);
+    setProofName(
+      asset.fileName || `payment-proof.${mime.includes("png") ? "png" : "jpg"}`
+    );
+  }
+
   if (!ready) return <LoadingState label="Preparing booking…" />;
   if (!bundle) return <ErrorState message="App not synced" onRetry={() => void refresh()} />;
 
@@ -115,15 +271,22 @@ export default function BookScreen() {
       setStep(3);
       return;
     }
-    if (!dateKey || !timeSlot) {
-      setLocalError("Pick a day and time.");
+    if (!dateKey || !selectedIso || !selectedSlot) {
+      setLocalError("Pick an open time slot for this stylist.");
       setStep(2);
+      return;
+    }
+    if (requiredAdvance > 0 && !proofBase64) {
+      setLocalError(
+        `Advance of ${formatMoney(requiredAdvance)} is required. Upload your payment screenshot.`
+      );
+      setStep(3);
       return;
     }
     setSubmitting(true);
     try {
       await updateProfile({ firstName, lastName, phone, email });
-      const iso = combineLocalDateTime(dateKey, timeSlot);
+      const iso = selectedSlot.iso || combineLocalDateTime(dateKey, selectedSlot.label);
       const res = await createBooking({
         organizationId: orgId,
         firstName: firstName.trim(),
@@ -134,18 +297,28 @@ export default function BookScreen() {
         staffId,
         serviceIds: [serviceId],
         notes: notes.trim() || undefined,
+        advanceAmount: requiredAdvance > 0 ? requiredAdvance : undefined,
+        advanceMethod: requiredAdvance > 0 ? "OTHER" : undefined,
+        paymentProofBase64: proofBase64 || undefined,
+        paymentProofName: proofName,
       });
-      Alert.alert(
-        "Booking requested",
-        res.bookingNumber
-          ? `Booking #${res.bookingNumber} is in. Check My bookings anytime.`
-          : "Your booking was created and tagged as Customer App.",
-        [
-          { text: "View bookings", onPress: () => router.replace("/bookings") },
-          { text: "Done", style: "cancel" },
-        ]
-      );
+      setProofBase64(null);
+      setProofPreview(null);
       await refresh();
+      showFlash({
+        tone: res.pendingApproval ? "info" : "success",
+        title: res.pendingApproval
+          ? "Booking submitted — pending approval"
+          : "Booking confirmed",
+        body: res.pendingApproval
+          ? `Payment screenshot received${
+              res.bookingNumber ? ` for #${res.bookingNumber}` : ""
+            }. The salon will confirm after reviewing your advance.`
+          : res.bookingNumber
+            ? `Booking #${res.bookingNumber} is in. Find it under My bookings.`
+            : "Your booking was created. Find it under My bookings.",
+      });
+      router.replace("/bookings");
     } catch (e) {
       setLocalError(e instanceof Error ? e.message : "Booking failed");
     } finally {
@@ -268,29 +441,48 @@ export default function BookScreen() {
             </View>
           )}
 
-          <SectionHeader title="Day" />
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            {days.map((d) => (
-              <Chip
-                key={d.key}
-                label={d.label}
-                active={dateKey === d.key}
-                onPress={() => setDateKey(d.key)}
-              />
-            ))}
-          </View>
+          <SectionHeader title="Date" />
+          <BookingDatePicker
+            value={dateKey}
+            onChange={setDateKey}
+            minKey={dateBounds.minKey}
+            maxKey={dateBounds.maxKey}
+          />
 
-          <SectionHeader title="Time" />
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            {TIME_SLOTS.map((t) => (
-              <Chip
-                key={t}
-                label={t}
-                active={timeSlot === t}
-                onPress={() => setTimeSlot(t)}
-              />
-            ))}
-          </View>
+          <SectionHeader
+            title={`Time · ${selectedStaff?.fullName || "Stylist"} · ${formatDayLabel(dateKey)}`}
+          />
+          {slotsLoading ? (
+            <Muted>Loading open and booked slots…</Muted>
+          ) : !slots.length ? (
+            <EmptyState
+              title="No slots this day"
+              body="Try another date, or pick a different stylist."
+            />
+          ) : (
+            <>
+              <Muted>
+                {openSlotCount} open · {bookedSlotCount} booked for{" "}
+                {selectedStaff?.fullName || "this stylist"}
+              </Muted>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {slots.map((s) => (
+                  <Chip
+                    key={`${s.iso}-${s.staffId}`}
+                    label={s.label}
+                    active={selectedIso === s.iso && s.available}
+                    booked={!s.available}
+                    sublabel={
+                      !s.available
+                        ? `Booked · ${s.staffName || selectedStaff?.fullName || "staff"}`
+                        : undefined
+                    }
+                    onPress={() => setSelectedIso(s.iso)}
+                  />
+                ))}
+              </View>
+            </>
+          )}
 
           <View style={{ flexDirection: "row", gap: 10 }}>
             <View style={{ flex: 1 }}>
@@ -303,7 +495,7 @@ export default function BookScreen() {
             <View style={{ flex: 2 }}>
               <PrimaryButton
                 label="Continue"
-                disabled={!staffId || !dateKey || !timeSlot}
+                disabled={!staffId || !dateKey || !selectedSlot}
                 onPress={() => setStep(3)}
               />
             </View>
@@ -323,7 +515,15 @@ export default function BookScreen() {
               {"\n"}
               {selectedStaff?.fullName || "Stylist"}
               {"\n"}
-              {dateKey} at {timeSlot}
+              {formatDayLabel(dateKey)} ({dateKey}) at{" "}
+              {selectedSlot?.label || "—"}
+              {"\n"}
+              {selectedStaff
+                ? `With ${selectedStaff.fullName}`
+                : "Stylist selected"}
+              {requiredAdvance > 0
+                ? `\nAdvance due: ${formatMoney(requiredAdvance)}`
+                : ""}
             </Muted>
           </Card>
 
@@ -350,25 +550,76 @@ export default function BookScreen() {
             placeholder="Allergies, preferences…"
           />
 
+          {requiredAdvance > 0 ? (
+            <Card>
+              <Text style={{ fontWeight: "800", color: theme.danger }}>
+                Advance of {formatMoney(requiredAdvance)} is required to secure your
+                booking.
+              </Text>
+              <Muted>
+                {selectedSalon?.booking_payment_instructions?.trim() ||
+                  "Please send payment and upload a screenshot below. The salon confirms after review."}
+              </Muted>
+
+              <SectionHeader title="Payment screenshot *" />
+              {proofPreview ? (
+                <View style={{ gap: 10 }}>
+                  <Image
+                    source={{ uri: proofPreview }}
+                    style={{
+                      width: "100%",
+                      height: 180,
+                      borderRadius: 12,
+                      backgroundColor: theme.border,
+                    }}
+                    resizeMode="cover"
+                  />
+                  <Pressable onPress={() => void pickPaymentProof()}>
+                    <Text style={{ color: theme.primary, fontWeight: "800" }}>
+                      Replace screenshot
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <PrimaryButton
+                  label="Upload payment screenshot"
+                  onPress={() => void pickPaymentProof()}
+                  style={{ backgroundColor: theme.primary }}
+                />
+              )}
+              <Muted>JPG, PNG, or WebP · max 5 MB</Muted>
+            </Card>
+          ) : null}
+
           {localError ? (
             <Text style={{ color: theme.danger, fontWeight: "700" }}>{localError}</Text>
           ) : null}
 
-          <View style={{ flexDirection: "row", gap: 10 }}>
-            <View style={{ flex: 1 }}>
-              <PrimaryButton
-                label="Back"
-                onPress={() => setStep(2)}
-                style={{ backgroundColor: theme.muted }}
-              />
-            </View>
-            <View style={{ flex: 2 }}>
-              <PrimaryButton
-                label={submitting ? "Booking…" : "Confirm booking"}
-                disabled={submitting}
-                onPress={() => void submit()}
-              />
-            </View>
+          {requiredAdvance > 0 && !proofBase64 ? (
+            <Muted>
+              Upload your payment screenshot above to unlock the submit button.
+            </Muted>
+          ) : null}
+
+          <View style={{ gap: 10, width: "100%" }}>
+            <PrimaryButton
+              label={
+                submitting
+                  ? "Submitting…"
+                  : requiredAdvance > 0 && !proofBase64
+                    ? "Upload screenshot first"
+                    : requiredAdvance > 0
+                      ? "Submit booking"
+                      : "Confirm booking"
+              }
+              disabled={submitting || !advanceReady}
+              onPress={() => void submit()}
+            />
+            <PrimaryButton
+              label="Back"
+              onPress={() => setStep(2)}
+              style={{ backgroundColor: theme.muted }}
+            />
           </View>
         </>
       ) : null}

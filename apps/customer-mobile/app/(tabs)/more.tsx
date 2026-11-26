@@ -13,8 +13,20 @@ import {
 import { initials } from "../../src/lib/format";
 
 export default function MoreScreen() {
-  const { ready, syncing, error, bundle, theme, profile, bookings, loyalty, refresh, apiMeta } =
-    useApp();
+  const {
+    ready,
+    syncing,
+    error,
+    bundle,
+    theme,
+    profile,
+    bookings,
+    loyalty,
+    refresh,
+    apiMeta,
+    lockSession,
+    logout,
+  } = useApp();
 
   if (!ready) return <LoadingState />;
   if (error && !bundle) return <ErrorState message={error} onRetry={() => void refresh()} />;
@@ -52,6 +64,34 @@ export default function MoreScreen() {
           title="My profile"
           subtitle="Name, phone, email"
           onPress={() => router.push("/profile")}
+        />
+        <MenuRow
+          title="Invite friends"
+          subtitle="Share your code · earn referral points"
+          onPress={() => router.push("/invite")}
+        />
+        <MenuRow
+          title="Change PIN"
+          subtitle="Update your unlock PIN"
+          onPress={() => router.push("/change-pin")}
+        />
+        <MenuRow
+          title="Lock app"
+          subtitle="Require PIN to open again"
+          onPress={() => {
+            lockSession();
+            router.replace("/pin-login");
+          }}
+        />
+        <MenuRow
+          title="Log out"
+          subtitle="Sign out on this device"
+          onPress={() => {
+            void (async () => {
+              await logout();
+              router.replace("/onboarding");
+            })();
+          }}
         />
         <MenuRow
           title="Appearance"
@@ -125,6 +165,8 @@ export default function MoreScreen() {
         <Text style={{ fontWeight: "800", color: theme.text }}>App sync</Text>
         <Muted>
           {b.appName}
+          {"\n"}
+          Mode: LIVE API
           {"\n"}
           Status: {bundle.config.status}
           {"\n"}

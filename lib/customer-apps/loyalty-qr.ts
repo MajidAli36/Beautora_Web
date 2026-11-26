@@ -4,6 +4,7 @@ import {
   getLoyaltyBalance,
   getLoyaltyRules,
 } from "@/lib/customer-apps/engagement";
+import { calculateRedeem } from "@/lib/customer-apps/loyalty-math";
 
 const QR_TTL_MS = 10 * 60 * 1000; // 10 minutes
 
@@ -61,7 +62,10 @@ export function issueLoyaltyQrToken(input: {
   const payloadB64 = b64url(JSON.stringify(claims));
   const sig = sign(payloadB64);
   const token = `btr1.${payloadB64}.${sig}`;
-  const code = claims.nonce.slice(0, 4).toUpperCase() + "-" + claims.nonce.slice(4, 8).toUpperCase();
+  const code =
+    claims.nonce.slice(0, 4).toUpperCase() +
+    "-" +
+    claims.nonce.slice(4, 8).toUpperCase();
   return {
     token,
     code,
@@ -109,12 +113,14 @@ export async function redeemLoyaltyQr(input: {
   token: string;
   points: number;
   reason?: string;
-}): Promise<{ balance: number; redeemed: number }> {
-  const points = Math.floor(Number(input.points));
-  if (!Number.isFinite(points) || points < 1) {
-    throw new Error("Points to redeem must be at least 1");
-  }
-
+  maxDiscountCurrency?: number | null;
+}): Promise<{
+  balance: number;
+  redeemed: number;
+  discountAmount: number;
+  remainderPoints: number;
+  phone: string;
+}> {
   const verified = verifyLoyaltyQrToken(input.token);
   if (!verified.ok) throw new Error(verified.error);
   const { claims } = verified;
@@ -123,37 +129,47 @@ export async function redeemLoyaltyQr(input: {
     throw new Error("QR does not belong to this customer app");
   }
 
-  const rules = await getLoyaltyRules(input.customerAppId);
-  if (!rules.enabled) throw new Error("Loyalty is not enabled");
-  if (points < rules.min_redeem_points) {
-    throw new Error(`Minimum redeem is ${rules.min_redeem_points} points`);
+  const orgId = input.organizationIds.find((id) => id === claims.orgId);
+  if (!orgId) {
+    throw new Error("QR organization does not match this store");
   }
 
-  const orgId =
-    input.organizationIds.find((id) => id === claims.orgId) ||
-    input.organizationIds[0];
-  if (!orgId) throw new Error("No organization linked to this app");
+  const rules = await getLoyaltyRules(input.customerAppId);
+  if (!rules.enabled) throw new Error("Loyalty is not enabled");
 
   const current = await getLoyaltyBalance(input.customerAppId, claims.phone);
-  if (current.balance < points) {
-    throw new Error(`Insufficient points (balance ${current.balance})`);
+  const calc = calculateRedeem(rules, {
+    requestedPoints: input.points,
+    balance: current.balance,
+    maxDiscountCurrency: input.maxDiscountCurrency,
+  });
+  if (calc.error || calc.pointsToRedeem < 1) {
+    throw new Error(calc.error || "Nothing to redeem");
   }
 
   const result = await awardLoyaltyPoints({
     customerAppId: input.customerAppId,
     organizationId: orgId,
     phone: claims.phone,
-    delta: -points,
-    reason: input.reason?.trim() || `QR redeem (${points} pts)`,
-    idempotencyKey: `qr_redeem_${claims.nonce}_${points}`,
+    delta: -calc.pointsToRedeem,
+    reason:
+      input.reason?.trim() ||
+      `QR redeem (${calc.pointsToRedeem} pts → ${calc.discountAmount} off)`,
+    // Single-use per nonce (do not include points in the key).
+    idempotencyKey: `qr_redeem_${claims.nonce}`,
     referenceType: "qr_redeem",
     referenceId: claims.nonce,
   });
 
-  if (!result.awarded && result.balance === current.balance) {
-    // Same nonce+points already applied
-    throw new Error("This QR redeem was already applied");
+  if (!result.awarded) {
+    throw new Error("This QR code was already redeemed");
   }
 
-  return { balance: result.balance, redeemed: points };
+  return {
+    balance: result.balance,
+    redeemed: calc.pointsToRedeem,
+    discountAmount: calc.discountAmount,
+    remainderPoints: calc.remainderPoints,
+    phone: claims.phone,
+  };
 }

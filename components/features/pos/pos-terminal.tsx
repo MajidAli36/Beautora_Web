@@ -6,6 +6,7 @@ import { completeCheckout } from "@/lib/actions/sales";
 import {
   getPosCustomerOption,
   previewCheckoutUsage,
+  resolvePosCustomerSelection,
   searchPosCustomers,
 } from "@/lib/actions/products";
 import {
@@ -31,11 +32,22 @@ import { CustomerPicker } from "@/components/features/customers/customer-picker"
 import { CustomerFormSheet } from "@/components/features/customers/customer-form-sheet";
 import { MarkNoShowButton } from "@/components/features/online-booking/mark-no-show-button";
 import { AppointmentPicker } from "@/components/features/pos/appointment-picker";
+import { PosVirtualCardPanel } from "@/components/features/pos/pos-virtual-card";
+import { awardPosLoyaltyForSale } from "@/lib/actions/pos-loyalty";
 
 type CatalogService = { id: string; name: string; price: number; duration_minutes: number };
 type CatalogProduct = { id: string; name: string; retail_price: number; stock_quantity: number };
 type CatalogPackage = { id: string; name: string; price: number };
-type CatalogCustomer = { id: string; first_name: string; last_name: string | null; phone: string | null };
+type CatalogCustomer = {
+  id: string;
+  first_name: string;
+  last_name: string | null;
+  phone: string | null;
+  customerType?: "INHOUSE" | "APP" | "LINKED";
+  appCustomerId?: string | null;
+  userCode?: string | null;
+  username?: string | null;
+};
 type CatalogStaff = { id: string; full_name: string };
 
 type DueInvoiceRow = Awaited<ReturnType<typeof getCustomerDueInvoices>>[number];
@@ -95,6 +107,7 @@ export function PosTerminal({
   const [duesLoading, setDuesLoading] = useState(false);
   const [usageLines, setUsageLines] = useState<UsageLine[]>([]);
   const [usageLoading, setUsageLoading] = useState(false);
+  const [loyaltyRefreshKey, setLoyaltyRefreshKey] = useState(0);
 
   useEffect(() => {
     setAppointments(initialAppointments);
@@ -319,14 +332,42 @@ export function PosTerminal({
   }
 
   function handleCustomerChange(nextCustomerId: string) {
-    setCustomerId(nextCustomerId);
-
     if (!nextCustomerId) {
+      setCustomerId("");
       setAppointmentId("");
       setDepositCredit(0);
       setStaffIds([]);
       return;
     }
+
+    // App-only members arrive as app:{uuid} — promote + link to CRM before checkout.
+    if (nextCustomerId.startsWith("app:")) {
+      startCustomerLookup(() => {
+        void resolvePosCustomerSelection(nextCustomerId)
+          .then((row) => {
+            if (!row) {
+              notify.error("Could not link app customer to this store.");
+              setCustomerId("");
+              return;
+            }
+            rememberCustomers([row]);
+            applyCustomerSelection(row.id);
+          })
+          .catch((e) => {
+            notify.error(
+              e instanceof Error ? e.message : "Could not resolve app customer"
+            );
+            setCustomerId("");
+          });
+      });
+      return;
+    }
+
+    applyCustomerSelection(nextCustomerId);
+  }
+
+  function applyCustomerSelection(nextCustomerId: string) {
+    setCustomerId(nextCustomerId);
 
     const customerAppts = appointments.filter((a) => a.customerId === nextCustomerId);
     const withAdvance = customerAppts.filter((a) => a.depositBalance > 0);
@@ -552,6 +593,22 @@ export function PosTerminal({
       setDepositCredit(0);
     }
     if (result.saleId) {
+      const phone =
+        customerOptions.find((c) => c.id === customerId)?.phone?.trim() || "";
+      if (phone) {
+        const earn = await awardPosLoyaltyForSale({
+          saleId: result.saleId,
+          phone,
+          saleTotal: total,
+          hasService: cart.some((i) => i.itemType === "SERVICE"),
+          hasProduct: cart.some((i) => i.itemType === "PRODUCT"),
+          salonCustomerId: customerId || null,
+        });
+        if (earn.awardedPoints && earn.awardedPoints > 0) {
+          notify.success(`Virtual Card +${earn.awardedPoints} points`);
+          setLoyaltyRefreshKey((k) => k + 1);
+        }
+      }
       setCart([]);
       await printSaleReceipt(result.saleId);
       router.push(`/sales/${result.saleId}`);
@@ -975,6 +1032,21 @@ export function PosTerminal({
             onCreated={handleCustomerCreated}
           />
         </div>
+
+        <PosVirtualCardPanel
+          customerId={customerId}
+          customerPhone={
+            customerOptions.find((c) => c.id === customerId)?.phone ?? null
+          }
+          cartNetSpend={total}
+          hasService={cart.some((i) => i.itemType === "SERVICE")}
+          hasProduct={cart.some((i) => i.itemType === "PRODUCT")}
+          maxRedeemDiscount={roundMoney(Math.max(0, subtotal - discountAmount))}
+          refreshKey={loyaltyRefreshKey}
+          onApplyDiscount={(amount) =>
+            setDiscount((prev) => roundMoney(prev + amount))
+          }
+        />
 
         {customerId ? (
           <div className="space-y-2 rounded-lg border border-amber-200/80 bg-amber-50/60 p-3 dark:border-amber-900/50 dark:bg-amber-950/20">

@@ -94,6 +94,29 @@ export async function createNotification(input: {
   return data as CustomerAppNotification;
 }
 
+/**
+ * Best-effort published inbox item for mobile when catalog / rules change.
+ * Never throws — product/deal saves must not fail because of notifications.
+ */
+export async function notifyCustomerAppAudience(input: {
+  customerAppId: string;
+  organizationId: string;
+  actorUserId: string;
+  title: string;
+  body: string;
+  kind?: CustomerAppNotification["kind"];
+}): Promise<void> {
+  try {
+    await createNotification({
+      ...input,
+      kind: input.kind || "announcement",
+      publish: true,
+    });
+  } catch {
+    /* soft-fail */
+  }
+}
+
 export async function setNotificationPublished(
   customerAppId: string,
   notificationId: string,

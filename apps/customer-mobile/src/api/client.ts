@@ -1,9 +1,9 @@
 /**
- * Beautora Customer API client.
- * Identity = published app slug (header + ?app=). Never trust client org IDs blindly —
- * server re-validates against the published customer app assignment.
+ * Beautora Customer API client — live / dynamic only.
+ * Single-store: Hair & Care Salon (slug from env or brand default).
  */
 
+import { HAIR_AND_CARE_APP_SLUG } from "../brand/defaults";
 import type {
   AppConfigResponse,
   BookingRow,
@@ -18,11 +18,20 @@ import type {
   StaffRow,
 } from "./types";
 
-const API_URL = (process.env.EXPO_PUBLIC_API_URL || "https://www.beautora.app").replace(
-  /\/$/,
-  ""
-);
-const APP_SLUG = process.env.EXPO_PUBLIC_APP_SLUG || "";
+const API_URL = (process.env.EXPO_PUBLIC_API_URL || "").replace(/\/$/, "");
+/** Locked salon slug — Hair & Care unless overridden in .env */
+const ENV_APP_SLUG = (
+  process.env.EXPO_PUBLIC_APP_SLUG || HAIR_AND_CARE_APP_SLUG
+)
+  .trim()
+  .toLowerCase();
+
+let activeAppSlug = ENV_APP_SLUG;
+
+/** Always-on store slug for this binary. */
+export function getFixedAppSlug() {
+  return ENV_APP_SLUG || HAIR_AND_CARE_APP_SLUG;
+}
 
 export class CustomerApiError extends Error {
   status: number;
@@ -33,24 +42,76 @@ export class CustomerApiError extends Error {
   }
 }
 
-async function customerFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  if (!APP_SLUG) {
+export function setActiveAppSlug(slug: string | null | undefined) {
+  activeAppSlug = (slug || "").trim().toLowerCase();
+}
+
+export function getActiveAppSlug() {
+  return activeAppSlug;
+}
+
+function assertApiUrl() {
+  if (!API_URL) {
     throw new CustomerApiError(
-      "Set EXPO_PUBLIC_APP_SLUG to your published customer app slug",
+      "Set EXPO_PUBLIC_API_URL to your Beautora server (e.g. http://192.168.x.x:3000).",
       0
     );
   }
+}
 
-  const url = new URL(`${API_URL}${path}`);
-  if (!url.searchParams.has("app")) url.searchParams.set("app", APP_SLUG);
+function assertStoreSelected() {
+  assertApiUrl();
+  if (!activeAppSlug) {
+    throw new CustomerApiError(
+      "Choose a salon first — open the store picker.",
+      0
+    );
+  }
+}
 
-  const res = await fetch(url.toString(), {
+async function publicFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  assertApiUrl();
+  const url = `${API_URL}${path}`;
+  const method = (init?.method || "GET").toUpperCase();
+  const res = await fetch(url, {
     ...init,
     headers: {
       Accept: "application/json",
-      "Content-Type": "application/json",
-      "x-beautora-app-slug": APP_SLUG,
+      // Avoid unnecessary CORS preflight on simple GETs (Expo web → Next API).
+      ...(method !== "GET" && method !== "HEAD"
+        ? { "Content-Type": "application/json" }
+        : {}),
       ...(init?.headers || {}),
+    },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new CustomerApiError(
+      typeof data?.error === "string" ? data.error : `HTTP ${res.status}`,
+      res.status
+    );
+  }
+  return data as T;
+}
+
+async function customerFetch<T>(
+  path: string,
+  init?: RequestInit & { authToken?: string | null }
+): Promise<T> {
+  assertStoreSelected();
+
+  const { authToken, ...fetchInit } = init || {};
+  const url = new URL(`${API_URL}${path}`);
+  if (!url.searchParams.has("app")) url.searchParams.set("app", activeAppSlug);
+
+  const res = await fetch(url.toString(), {
+    ...fetchInit,
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      "x-beautora-app-slug": activeAppSlug,
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      ...(fetchInit.headers || {}),
     },
   });
 
@@ -64,12 +125,123 @@ async function customerFetch<T>(path: string, init?: RequestInit): Promise<T> {
   return data as T;
 }
 
+export type AuthCustomer = {
+  id: string;
+  fullName: string;
+  firstName: string;
+  lastName: string;
+  phone: string;
+  email: string | null;
+  phoneVerified: boolean;
+  emailVerified: boolean;
+  accountStatus: string;
+  userCode?: string | null;
+  username?: string | null;
+  cardNumber?: string | null;
+};
+
+export type AuthResult = {
+  token: string;
+  expiresAt: string;
+  customer: AuthCustomer;
+  welcomePoints?: number;
+  referralApplied?: boolean;
+};
+
+export type AvailabilitySlot = {
+  iso: string;
+  label: string;
+  staffId: string;
+  staffName: string;
+  available: boolean;
+  booked: boolean;
+};
+
+export type PublishedStore = {
+  slug: string;
+  displayName: string;
+  organizationName: string;
+  city: string | null;
+  shortDescription: string;
+  logoUrl: string | null;
+  primaryColor: string | null;
+  accentColor: string | null;
+};
+
+/** Public — no store slug required. */
+export function fetchPublishedStores() {
+  return publicFetch<{ stores: PublishedStore[] }>("/api/customer/v1/stores");
+}
+
+export function registerCustomerAccount(body: {
+  fullName: string;
+  phone: string;
+  email: string;
+  pin: string;
+  confirmPin: string;
+  referralCode?: string;
+}) {
+  return customerFetch<AuthResult>("/api/customer/v1/auth/register", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function fetchStaffAvailability(input: {
+  organizationId: string;
+  date: string;
+  staffId: string;
+  serviceIds: string[];
+}) {
+  const q = new URLSearchParams({
+    organizationId: input.organizationId,
+    date: input.date,
+    staffId: input.staffId,
+    serviceIds: input.serviceIds.join(","),
+  });
+  return customerFetch<{
+    date: string;
+    staffId: string;
+    slots: AvailabilitySlot[];
+  }>(`/api/customer/v1/availability?${q.toString()}`);
+}
+
+export function loginCustomerAccount(body: { identifier: string; pin: string }) {
+  return customerFetch<AuthResult>("/api/customer/v1/auth/login", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function changeCustomerPinApi(
+  authToken: string,
+  body: { currentPin: string; newPin: string; confirmPin: string }
+) {
+  return customerFetch<{
+    ok: boolean;
+    message: string;
+    token: string;
+    expiresAt: string;
+    customer: AuthCustomer;
+  }>("/api/customer/v1/auth/change-pin", {
+    method: "POST",
+    authToken,
+    body: JSON.stringify(body),
+  });
+}
+
+export function fetchAuthMe(authToken: string) {
+  return customerFetch<{ customer: AuthCustomer }>("/api/customer/v1/auth/me", {
+    authToken,
+  });
+}
+
 export function getConfiguredAppSlug() {
-  return APP_SLUG;
+  return activeAppSlug;
 }
 
 export function getApiBaseUrl() {
-  return API_URL;
+  return API_URL || "(not configured)";
 }
 
 export function fetchAppConfig() {
@@ -159,6 +331,9 @@ export function redeemLoyaltyPoints(body: {
     ok: boolean;
     balance: number;
     redeemed: number;
+    discountAmount?: number;
+    remainderPoints?: number;
+    phone?: string;
   }>("/api/customer/v1/loyalty/redeem", {
     method: "POST",
     body: JSON.stringify(body),
@@ -202,19 +377,28 @@ export function createBooking(body: {
   staffId: string;
   serviceIds: string[];
   notes?: string;
+  advanceAmount?: number;
+  advanceMethod?: "CASH" | "CARD" | "OTHER";
+  /** data:image/...;base64,... payment screenshot */
+  paymentProofBase64?: string;
+  paymentProofName?: string;
 }) {
   return customerFetch<{
     ok: boolean;
     appointmentId?: string;
     bookingNumber?: string;
     appCustomerId?: string;
+    pendingApproval?: boolean;
   }>("/api/customer/v1/bookings", {
     method: "POST",
     body: JSON.stringify(body),
   });
 }
 
-/** Parallel bootstrap used on app launch / pull-to-refresh. */
+/**
+ * Parallel bootstrap used on app launch / pull-to-refresh.
+ * Always hits live Customer App APIs — products, reels, deals, etc.
+ */
 export async function syncCustomerAppBundle() {
   const config = await fetchAppConfig();
   const features = config.settings.features;
@@ -222,12 +406,10 @@ export async function syncCustomerAppBundle() {
   const [salons, services, products, deals, reels, leaderboard, notifications] =
     await Promise.all([
       fetchSalons().catch(() => ({ salons: [] as SalonRow[] })),
-      features.online_appointments
+      features.online_appointments !== false
         ? fetchServices().catch(() => ({ services: [] as ServiceRow[] }))
         : Promise.resolve({ services: [] as ServiceRow[] }),
-      features.product_catalog
-        ? fetchProducts().catch(() => ({ products: [] as ProductRow[] }))
-        : Promise.resolve({ products: [] as ProductRow[] }),
+      fetchProducts().catch(() => ({ products: [] as ProductRow[] })),
       fetchDeals().catch(() => ({ deals: [] as DealRow[] })),
       fetchReels().catch(() => ({ reels: [] as ReelRow[] })),
       features.leaderboard

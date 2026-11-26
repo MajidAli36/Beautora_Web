@@ -21,21 +21,30 @@ export async function GET(request: Request) {
     listLeaderboardTiers(ctx.app.id),
   ]);
 
+  const { resolveCustomerAppMediaUrl } = await import(
+    "@/lib/storage/customer-app-media"
+  );
+  const tiersView = await Promise.all(
+    tiers.map(async (t) => ({
+      rank: t.rank,
+      title: t.title,
+      description: t.description,
+      rewardKind: t.reward_kind,
+      rewardImageUrl:
+        (await resolveCustomerAppMediaUrl(t.reward_image_url)) ??
+        t.reward_image_url,
+      serviceId: t.service_id,
+      appProductId: t.app_product_id,
+      customRewardLabel: t.custom_reward_label,
+    }))
+  );
+
   return jsonCached({
     title: rules.title,
     metric: rules.metric,
     windowDays: rules.window_days,
     note: rules.rules_note,
     rows,
-    tiers: tiers.map((t) => ({
-      rank: t.rank,
-      title: t.title,
-      description: t.description,
-      rewardKind: t.reward_kind,
-      rewardImageUrl: t.reward_image_url,
-      serviceId: t.service_id,
-      appProductId: t.app_product_id,
-      customRewardLabel: t.custom_reward_label,
-    })),
+    tiers: tiersView,
   });
 }

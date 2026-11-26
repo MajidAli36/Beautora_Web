@@ -31,8 +31,8 @@ export default function RewardsScreen() {
         Rewards
       </Text>
       <Muted>
-        Virtual card, points, and leaderboard sync from the salon App dashboard. Show your QR at
-        the desk to redeem.
+        Virtual card, points, and leaderboard. Show your QR at the desk to redeem
+        {bundle ? " — live data from your salon Customer App." : "."}
       </Muted>
 
       {f.loyalty ? <LoyaltyCard /> : null}
@@ -127,6 +127,39 @@ export default function RewardsScreen() {
               </Card>
             ))
           )}
+        </>
+      ) : null}
+
+      {f.memberships ? (
+        <>
+          <SectionHeader title="Membership" />
+          <Card>
+            <Text style={{ fontWeight: "800", color: theme.text, fontSize: 16 }}>
+              Glow Club
+            </Text>
+            <Muted>
+              Demo membership: 1.5× points on visits, priority booking windows, and a birthday
+              facial. Front desk enrolls members after go-live.
+            </Muted>
+          </Card>
+        </>
+      ) : null}
+
+      {f.loyalty ? (
+        <>
+          <SectionHeader title="Invite friends" />
+          <Card>
+            <Text style={{ fontWeight: "800", color: theme.text }}>Earn referral points</Text>
+            <Muted>
+              Share your member code. When a friend registers with it, you both get bonus points
+              on your Virtual Card.
+            </Muted>
+            <View style={{ marginTop: 10 }}>
+              <Link href="/invite" asChild>
+                <OutlineButton label="Invite friends" />
+              </Link>
+            </View>
+          </Card>
         </>
       ) : null}
 

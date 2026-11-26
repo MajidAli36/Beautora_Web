@@ -1,19 +1,26 @@
 import React, { forwardRef } from "react";
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
+  type ImageSourcePropType,
   type TextInputProps,
   type ViewStyle,
 } from "react-native";
 import { useApp } from "../context/AppContext";
+import { DEFAULT_BRAND_LOGO_ASPECT } from "../brand/defaults";
 import { radius, space } from "../theme";
 import type { BookingStatusTone } from "../lib/format";
+
+/** Medium home banner height — full logo, not a full-screen crop. */
+const HERO_LOGO_MAX_HEIGHT = 148;
 
 export function Screen({
   children,
@@ -176,12 +183,43 @@ export function HeroBanner({
   brand,
   title,
   subtitle,
+  logoSource,
+  logoAspectRatio = DEFAULT_BRAND_LOGO_ASPECT,
 }: {
   brand: string;
   title: string;
   subtitle?: string;
+  logoSource?: ImageSourcePropType | null;
+  /** Width / height of the logo artwork (default Hair and Care asset). */
+  logoAspectRatio?: number;
 }) {
   const { theme } = useApp();
+  const { width: windowWidth } = useWindowDimensions();
+
+  if (logoSource) {
+    // Medium landscape card: full logo via contain, never a tall zoomed crop.
+    const contentWidth = Math.max(0, windowWidth - space.lg * 2);
+    const naturalHeight = contentWidth / logoAspectRatio;
+    const bannerHeight = Math.min(HERO_LOGO_MAX_HEIGHT, Math.round(naturalHeight));
+
+    return (
+      <View style={styles.heroLogoOuter}>
+        <View style={[styles.heroLogoWrap, { height: bannerHeight }]}>
+          <Image
+            source={logoSource}
+            style={styles.heroLogo}
+            resizeMode="contain"
+            accessibilityLabel={brand || title}
+          />
+        </View>
+        {subtitle ? (
+          <Text style={[styles.heroLogoSub, { color: theme.muted, backgroundColor: theme.card }]}>
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
+    );
+  }
   return (
     <View
       style={[
@@ -351,10 +389,60 @@ export const PrimaryButton = forwardRef<
         style,
       ]}
     >
-      <Text style={styles.btnText}>{label}</Text>
+      <Text style={styles.btnText} numberOfLines={2}>
+        {label}
+      </Text>
     </Pressable>
   );
 });
+
+/** Global success / info banner — works on web + native (Alert is weak on web). */
+export function AppFlashBanner() {
+  const { flash, clearFlash, theme } = useApp();
+  if (!flash) return null;
+  const tone = flash.tone || "success";
+  const bg =
+    tone === "danger"
+      ? theme.danger
+      : tone === "info"
+        ? theme.primary
+        : theme.success;
+  return (
+    <Pressable
+      onPress={clearFlash}
+      style={{
+        position: "absolute",
+        left: 12,
+        right: 12,
+        top: 52,
+        zIndex: 1000,
+        backgroundColor: bg,
+        borderRadius: radius.lg,
+        paddingVertical: 12,
+        paddingHorizontal: 14,
+        gap: 2,
+        shadowColor: "#000",
+        shadowOpacity: 0.18,
+        shadowRadius: 10,
+        shadowOffset: { width: 0, height: 4 },
+        elevation: 6,
+      }}
+      accessibilityRole="alert"
+    >
+      <Text style={{ color: "#fff", fontWeight: "800", fontSize: 15 }}>
+        {flash.title}
+      </Text>
+      {flash.body ? (
+        <Text style={{ color: "#fff", opacity: 0.95, fontSize: 13, lineHeight: 18 }}>
+          {flash.body}
+        </Text>
+      ) : null}
+      <Text style={{ color: "#fff", opacity: 0.8, fontSize: 11, marginTop: 4 }}>
+        Tap to dismiss
+      </Text>
+    </Pressable>
+  );
+}
 
 export const OutlineButton = forwardRef<
   View,
@@ -418,42 +506,60 @@ export function Chip({
   active,
   onPress,
   sublabel,
+  disabled,
+  booked,
 }: {
   label: string;
   active?: boolean;
   onPress?: () => void;
   sublabel?: string;
+  disabled?: boolean;
+  /** Visual “already taken” state for booking slots */
+  booked?: boolean;
 }) {
   const { theme } = useApp();
+  const isBooked = Boolean(booked || disabled);
   return (
     <Pressable
-      onPress={onPress}
+      onPress={isBooked ? undefined : onPress}
+      disabled={isBooked}
       style={[
         styles.chip,
         {
-          backgroundColor: active ? theme.primary : theme.card,
-          borderColor: active ? theme.primary : theme.border,
+          backgroundColor: active
+            ? theme.primary
+            : isBooked
+              ? theme.border
+              : theme.card,
+          borderColor: active
+            ? theme.primary
+            : isBooked
+              ? theme.muted
+              : theme.border,
+          opacity: isBooked && !active ? 0.72 : 1,
         },
       ]}
     >
       <Text
         style={{
-          color: active ? "#fff" : theme.text,
+          color: active ? "#fff" : isBooked ? theme.muted : theme.text,
           fontWeight: "700",
           fontSize: 13,
+          textDecorationLine: isBooked ? "line-through" : "none",
         }}
       >
         {label}
       </Text>
-      {sublabel ? (
+      {sublabel || isBooked ? (
         <Text
           style={{
             color: active ? "rgba(255,255,255,0.85)" : theme.muted,
             fontSize: 11,
             marginTop: 2,
+            fontWeight: isBooked ? "700" : "500",
           }}
         >
-          {sublabel}
+          {isBooked ? sublabel || "Booked" : sublabel}
         </Text>
       ) : null}
     </Pressable>
@@ -486,6 +592,32 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     minHeight: 150,
     justifyContent: "flex-end",
+  },
+  heroLogoOuter: {
+    width: "100%",
+    gap: 0,
+  },
+  heroLogoWrap: {
+    width: "100%",
+    borderRadius: 16,
+    overflow: "hidden",
+    backgroundColor: "#4A0A12",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  heroLogo: {
+    width: "100%",
+    height: "100%",
+  },
+  heroLogoSub: {
+    marginTop: space.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    borderRadius: radius.md,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: "600",
+    textAlign: "center",
   },
   heroGlow: {
     position: "absolute",
@@ -526,10 +658,18 @@ const styles = StyleSheet.create({
   title: { fontSize: 26, fontWeight: "800", letterSpacing: -0.3 },
   btn: {
     paddingVertical: 15,
+    paddingHorizontal: 12,
     borderRadius: radius.md,
     alignItems: "center",
+    justifyContent: "center",
+    minHeight: 50,
   },
-  btnText: { color: "#fff", fontWeight: "800", fontSize: 15 },
+  btnText: {
+    color: "#fff",
+    fontWeight: "800",
+    fontSize: 15,
+    textAlign: "center",
+  },
   btnOutline: {
     paddingVertical: 14,
     borderRadius: radius.md,
