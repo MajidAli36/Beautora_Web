@@ -343,7 +343,7 @@ export async function getCustomersDirectory(search?: string): Promise<{
   const rows: CustomerDirectoryRow[] = (customers ?? []).map((c) => {
     const stats = byCustomer.get(c.id);
     const appId = appLinkByCrm.get(c.id) ?? null;
-    const origin = (c as { customer_origin?: string | null }).customer_origin;
+    const origin = c.customer_origin;
     let customerType: CustomerDirectoryRow["customerType"] = "INHOUSE";
     if (appId) customerType = "LINKED";
     else if (origin === "APP") customerType = "APP";
@@ -526,7 +526,7 @@ export async function getCustomer(id: string) {
   const { data, error } = await supabase
     .from("customers")
     .select(
-      "id, organization_id, first_name, last_name, phone, email, notes, tags, deleted_at, deleted_by, deleted_by_role, created_by, updated_by, created_at, updated_at"
+      "id, organization_id, first_name, last_name, phone, email, notes, tags, customer_origin, deleted_at, deleted_by, deleted_by_role, created_by, updated_by, created_at, updated_at"
     )
     .eq("id", id)
     .eq("organization_id", org.organizationId)

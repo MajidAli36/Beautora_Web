@@ -453,6 +453,7 @@ export type Database = {
           email: string | null;
           notes: string | null;
           tags: string[];
+          customer_origin: "INHOUSE" | "APP" | "POS" | "ONLINE";
           deleted_at: string | null;
           deleted_by: string | null;
           deleted_by_role: MemberRole | null;
@@ -470,6 +471,7 @@ export type Database = {
           email?: string | null;
           notes?: string | null;
           tags?: string[];
+          customer_origin?: "INHOUSE" | "APP" | "POS" | "ONLINE";
           deleted_at?: string | null;
           deleted_by?: string | null;
           deleted_by_role?: MemberRole | null;
@@ -487,6 +489,7 @@ export type Database = {
           email?: string | null;
           notes?: string | null;
           tags?: string[];
+          customer_origin?: "INHOUSE" | "APP" | "POS" | "ONLINE";
           deleted_at?: string | null;
           deleted_by?: string | null;
           deleted_by_role?: MemberRole | null;
@@ -501,6 +504,84 @@ export type Database = {
             columns: ["organization_id"];
             isOneToOne: false;
             referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      customer_app_customers: {
+        Row: {
+          id: string;
+          customer_app_id: string;
+          organization_id: string;
+          first_name: string;
+          last_name: string;
+          phone: string;
+          email: string | null;
+          salon_customer_id: string | null;
+          notes: string | null;
+          is_active: boolean;
+          pin_hash: string | null;
+          phone_verified: boolean;
+          email_verified: boolean;
+          user_code: string | null;
+          username: string | null;
+          card_number: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          customer_app_id: string;
+          organization_id: string;
+          first_name?: string;
+          last_name?: string;
+          phone: string;
+          email?: string | null;
+          salon_customer_id?: string | null;
+          notes?: string | null;
+          is_active?: boolean;
+          pin_hash?: string | null;
+          phone_verified?: boolean;
+          email_verified?: boolean;
+          user_code?: string | null;
+          username?: string | null;
+          card_number?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          customer_app_id?: string;
+          organization_id?: string;
+          first_name?: string;
+          last_name?: string;
+          phone?: string;
+          email?: string | null;
+          salon_customer_id?: string | null;
+          notes?: string | null;
+          is_active?: boolean;
+          pin_hash?: string | null;
+          phone_verified?: boolean;
+          email_verified?: boolean;
+          user_code?: string | null;
+          username?: string | null;
+          card_number?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "customer_app_customers_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "customer_app_customers_salon_customer_id_fkey";
+            columns: ["salon_customer_id"];
+            isOneToOne: false;
+            referencedRelation: "customers";
             referencedColumns: ["id"];
           },
         ];
@@ -2674,6 +2755,7 @@ export type Database = {
       payment_method: "CASH" | "CARD" | "OTHER";
       whatsapp_direction: "INBOUND" | "OUTBOUND";
       whatsapp_status: "PENDING" | "SENT" | "DELIVERED" | "FAILED" | "RECEIVED";
+      customer_origin: "INHOUSE" | "APP" | "POS" | "ONLINE";
     };
     CompositeTypes: Record<string, never>;
   };
