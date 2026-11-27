@@ -1,6 +1,7 @@
 import { caAdmin } from "@/lib/customer-apps/admin";
 import { getLoyaltyRules } from "@/lib/customer-apps/engagement";
 import { listPointTypes } from "@/lib/customer-apps/domain";
+import { formatRedeemRatioLabel } from "@/lib/customer-apps/loyalty-math";
 import type { CustomerAppSettings } from "@/lib/customer-apps/types";
 
 export type CustomerAppNotification = {
@@ -185,7 +186,7 @@ export function formatLoyaltyRulesText(
   lines.push(`• Minimum redeem: ${rules.min_redeem_points} points`);
   if (rules.redeem_points_per_currency > 0) {
     lines.push(
-      `• ${rules.redeem_points_per_currency} points ≈ 1 currency unit off`
+      `• ${formatRedeemRatioLabel(rules.redeem_points_per_currency, "off")}`
     );
   }
   lines.push("• Show your virtual card QR at the salon desk to redeem.");

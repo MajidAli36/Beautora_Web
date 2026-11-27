@@ -9,6 +9,15 @@ export function phoneDigitCount(phone: string): number {
   return normalizeLoyaltyPhone(phone).replace(/\D/g, "").length;
 }
 
+/** POS Virtual Card UI — only when Customer App is published and loyalty is on. */
+export function isPosVirtualCardEnabled<
+  T extends { available?: boolean; appStatus?: string },
+>(ctx: T | null | undefined): ctx is T & { available: true } {
+  if (!ctx?.available) return false;
+  // Draft / setup / approved / suspended never show on POS.
+  return ctx.appStatus === "published";
+}
+
 export type EarnBreakdown = {
   spendPoints: number;
   bookingBonus: number;
@@ -194,11 +203,50 @@ export function estimateCurrencyValue(
   return Math.floor(Math.max(0, balance) / rate);
 }
 
+/** Admin editor pair: "X points = Y currency off". */
+export type RedeemRatioPair = {
+  points: number;
+  currencyOff: number;
+};
+
+/** Stored rate = points required for 1 currency unit off. */
+export function redeemRateFromPair(points: number, currencyOff: number): number {
+  const p = Math.max(0.01, Number(points) || 0);
+  const c = Math.max(0.01, Number(currencyOff) || 0);
+  return Math.round((p / c) * 10000) / 10000;
+}
+
+/** Friendly "X pts = Y off" pair from stored redeem_points_per_currency. */
+export function redeemPairFromRate(rate: number): RedeemRatioPair {
+  const r = Math.max(0.0001, Number(rate) || 1);
+  // 1 pt = 1 currency → show 100 pts = 100 off (PKR-style parity)
+  if (Math.abs(r - 1) < 1e-6) return { points: 100, currencyOff: 100 };
+  // Classic: 100 pts = 1 off (USD-style)
+  if (Math.abs(r - 100) < 1e-6) return { points: 100, currencyOff: 1 };
+  if (Math.abs(r - 50) < 1e-6) return { points: 50, currencyOff: 1 };
+  if (Math.abs(r - Math.round(r)) < 1e-6) {
+    return { points: Math.round(r), currencyOff: 1 };
+  }
+  const currencyOff = Math.round((100 / r) * 100) / 100;
+  return { points: 100, currencyOff: Math.max(0.01, currencyOff) };
+}
+
+export function formatRedeemRatioLabel(
+  rate: number,
+  currencyLabel = "off"
+): string {
+  const pair = redeemPairFromRate(rate);
+  return `${pair.points} pts = ${pair.currencyOff} ${currencyLabel}`.trim();
+}
+
 /** Admin / POS human-readable example from current rules. */
 export function buildLoyaltyRulesPreview(
   rules: LoyaltyRules,
-  sampleSpend = 1000
+  sampleSpend = 1000,
+  currencySymbol = ""
 ): string[] {
+  const sym = currencySymbol.trim();
+  const unit = sym || "currency";
   const earn = calculateEarnPoints(rules, {
     netSpend: sampleSpend,
     hasService: true,
@@ -206,7 +254,7 @@ export function buildLoyaltyRulesPreview(
   });
   const lines: string[] = [];
   lines.push(
-    `Example sale ${sampleSpend}: +${earn.total} pts` +
+    `Example sale ${sym ? `${sym} ${sampleSpend}` : String(sampleSpend)}: +${earn.total} pts` +
       ` (spend ${earn.spendPoints}` +
       (earn.bookingBonus ? ` + booking ${earn.bookingBonus}` : "") +
       (earn.productBonus ? ` + product ${earn.productBonus}` : "") +
@@ -214,6 +262,12 @@ export function buildLoyaltyRulesPreview(
   );
   if (rules.welcome_bonus_points > 0) {
     lines.push(`New card welcome: +${rules.welcome_bonus_points} pts (once)`);
+  }
+  if (rules.redeem_points_per_currency > 0) {
+    lines.push(
+      `${formatRedeemRatioLabel(rules.redeem_points_per_currency, `${unit} off`)}` +
+        ` (min ${rules.min_redeem_points} pts)`
+    );
   }
   const redeemSample = Math.max(
     rules.min_redeem_points,
@@ -225,11 +279,7 @@ export function buildLoyaltyRulesPreview(
   });
   if (redeem.discountAmount > 0) {
     lines.push(
-      `Redeem ${redeem.pointsToRedeem} pts → ${redeem.discountAmount} currency off`
-    );
-  } else if (rules.redeem_points_per_currency > 0) {
-    lines.push(
-      `${rules.redeem_points_per_currency} pts ≈ 1 currency unit off (min ${rules.min_redeem_points})`
+      `Redeem ${redeem.pointsToRedeem} pts → ${sym ? `${sym} ` : ""}${redeem.discountAmount} off`
     );
   }
   return lines;

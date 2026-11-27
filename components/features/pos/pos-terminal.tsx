@@ -1038,6 +1038,9 @@ export function PosTerminal({
           customerPhone={
             customerOptions.find((c) => c.id === customerId)?.phone ?? null
           }
+          customerType={
+            customerOptions.find((c) => c.id === customerId)?.customerType ?? null
+          }
           cartNetSpend={total}
           hasService={cart.some((i) => i.itemType === "SERVICE")}
           hasProduct={cart.some((i) => i.itemType === "PRODUCT")}

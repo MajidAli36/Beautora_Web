@@ -27,7 +27,12 @@ export async function GET(request: Request) {
   if ("error" in check) return jsonError(check.error, check.status);
 
   const balance = await getLoyaltyBalance(ctx.app.id, check.phone);
-  const orgId = ctx.organizationIds[0];
+  // Prefer ?org= when it belongs to this app; otherwise owner org (first in scope).
+  const requestedOrg = new URL(request.url).searchParams.get("org")?.trim();
+  const orgId =
+    (requestedOrg && ctx.organizationIds.includes(requestedOrg)
+      ? requestedOrg
+      : null) || ctx.organizationIds[0];
   if (!orgId) return jsonError("Customer app has no linked salon", 400);
 
   const issued = issueLoyaltyQrToken({

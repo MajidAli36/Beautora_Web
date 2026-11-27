@@ -143,7 +143,7 @@ export async function redeemLoyaltyQr(input: {
     balance: current.balance,
     maxDiscountCurrency: input.maxDiscountCurrency,
   });
-  if (calc.error || calc.pointsToRedeem < 1) {
+  if (calc.error || calc.pointsToRedeem < 1 || calc.discountAmount < 1) {
     throw new Error(calc.error || "Nothing to redeem");
   }
 

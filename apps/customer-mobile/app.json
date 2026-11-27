@@ -6,24 +6,31 @@
     "orientation": "portrait",
     "scheme": "hairandcare",
     "userInterfaceStyle": "light",
-    "icon": "./assets/hair-and-care-logo.png",
+    "icon": "./assets/icon.png",
     "splash": {
-      "image": "./assets/hair-and-care-logo.png",
+      "image": "./assets/splash.png",
       "resizeMode": "contain",
       "backgroundColor": "#4A0A12"
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "app.hairandcare.customer"
+      "bundleIdentifier": "app.hairandcare.customer",
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        }
+      }
     },
     "android": {
       "adaptiveIcon": {
-        "foregroundImage": "./assets/hair-and-care-logo.png",
+        "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#4A0A12"
       },
       "package": "app.hairandcare.customer",
+      "usesCleartextTraffic": true,
       "permissions": [
-        "android.permission.RECORD_AUDIO"
+        "android.permission.RECORD_AUDIO",
+        "android.permission.INTERNET"
       ]
     },
     "plugins": [
@@ -36,6 +43,14 @@
         "expo-image-picker",
         {
           "photosPermission": "Allow Hair and Care to upload your payment screenshot for booking advances."
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
         }
       ]
     ],

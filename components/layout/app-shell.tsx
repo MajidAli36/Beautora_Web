@@ -88,7 +88,7 @@ export function AppShell({
               <NavigationLoader />
               {children}
             </div>
-            {!isMarketplace ? (
+            {!isMarketplace && !isCustomerApp ? (
               <QuickActionFabLazy memberRole={memberRole} navOverrides={navOverrides} />
             ) : null}
           </NavRouteGuard>

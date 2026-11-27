@@ -72,10 +72,14 @@ npx eas secret:create --name EXPO_PUBLIC_API_URL --value http://158.220.118.8 --
 
 ### Build preview APK
 
+Repo root has `.easignore` so EAS does **not** upload `device_agent`, `.next`, or the Next.js app (keeps the archive small).
+
 ```bash
 cd apps/customer-mobile
-npx eas build -p android --profile preview
+npm run build:apk
 ```
+
+If the archive is still huge, cancel and confirm you’re in `apps/customer-mobile` and that `.easignore` exists at the **repo root** (`SaaS_Salon/.easignore`).
 
 When it finishes, Expo gives you a **download URL**.  
 Send that link to the client → they install the APK (may need “Install unknown apps”).

@@ -48,8 +48,13 @@ import type {
   LeaderboardRules,
   LoyaltyRules,
 } from "@/lib/customer-apps/engagement";
-import { buildLoyaltyRulesPreview } from "@/lib/customer-apps/loyalty-math";
+import {
+  buildLoyaltyRulesPreview,
+  redeemPairFromRate,
+  redeemRateFromPair,
+} from "@/lib/customer-apps/loyalty-math";
 import type { CustomerAppRow, CustomerAppSettings } from "@/lib/customer-apps/types";
+import { useCurrencySymbol } from "@/lib/currency/labels";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -84,9 +89,24 @@ const LOYALTY_PRESETS: {
   patch: Partial<LoyaltyRules>;
 }[] = [
   {
+    id: "parity",
+    label: "1:1 value",
+    blurb: "100 pts = 100 off (Rs-style)",
+    patch: {
+      enabled: true,
+      points_per_currency: 1,
+      points_per_completed_booking: 10,
+      points_per_product_purchase: 5,
+      welcome_bonus_points: 100,
+      min_redeem_points: 100,
+      redeem_points_per_currency: 1,
+      rules_note: "100 points = 100 off your bill. Earn 1 point per currency spent.",
+    },
+  },
+  {
     id: "starter",
     label: "Starter",
-    blurb: "Easy first rewards",
+    blurb: "100 pts = 1 off",
     patch: {
       enabled: true,
       points_per_currency: 1,
@@ -101,7 +121,7 @@ const LOYALTY_PRESETS: {
   {
     id: "popular",
     label: "Popular",
-    blurb: "Balanced earn & redeem",
+    blurb: "Balanced · 100 pts = 1 off",
     patch: {
       enabled: true,
       points_per_currency: 1,
@@ -116,7 +136,7 @@ const LOYALTY_PRESETS: {
   {
     id: "generous",
     label: "Generous",
-    blurb: "Faster rewards",
+    blurb: "Faster · 50 pts = 1 off",
     patch: {
       enabled: true,
       points_per_currency: 2,
@@ -225,11 +245,32 @@ export function SalonCustomerAppDashboard(props: {
   } = props;
 
   const router = useRouter();
+  const currencySymbol = useCurrencySymbol();
   const [pending, start] = useTransition();
   const [tab, setTab] = useState<Tab>("branding");
   const [draft, setDraft] = useState(initialDraft);
   const [loyalty, setLoyalty] = useState(initialLoyalty);
   const [leaderboard, setLeaderboard] = useState(initialLeaderboard);
+  /** Friendly redeem editor: "X points = Y {currency} off" (local until Save). */
+  const initialRedeemPair = redeemPairFromRate(
+    initialLoyalty?.redeem_points_per_currency ?? 100
+  );
+  const [redeemPointsInput, setRedeemPointsInput] = useState(
+    String(initialRedeemPair.points)
+  );
+  const [redeemOffInput, setRedeemOffInput] = useState(
+    String(initialRedeemPair.currencyOff)
+  );
+
+  function applyRedeemPair(points: number, currencyOff: number) {
+    if (!loyalty) return;
+    setRedeemPointsInput(String(points));
+    setRedeemOffInput(String(currencyOff));
+    setLoyalty({
+      ...loyalty,
+      redeem_points_per_currency: redeemRateFromPair(points, currencyOff),
+    });
+  }
 
   const [custForm, setCustForm] = useState({ firstName: "", lastName: "", phone: "", email: "" });
   const [prodForm, setProdForm] = useState({
@@ -1028,14 +1069,24 @@ export function SalonCustomerAppDashboard(props: {
                 <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
                   Quick setup
                 </p>
-                <div className="grid gap-2 sm:grid-cols-3">
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                   {LOYALTY_PRESETS.map((preset) => (
                     <button
                       key={preset.id}
                       type="button"
                       disabled={pending || !loyalty.enabled}
                       onClick={() => {
-                        setLoyalty({ ...loyalty, ...preset.patch, enabled: true });
+                        const next = {
+                          ...loyalty,
+                          ...preset.patch,
+                          enabled: true,
+                        };
+                        setLoyalty(next);
+                        const pair = redeemPairFromRate(
+                          next.redeem_points_per_currency
+                        );
+                        setRedeemPointsInput(String(pair.points));
+                        setRedeemOffInput(String(pair.currencyOff));
                         toast.success(`${preset.label} preset applied — click Save`);
                       }}
                       className={cn(
@@ -1097,7 +1148,7 @@ export function SalonCustomerAppDashboard(props: {
                   </label>
                   <label className="block text-xs space-y-1">
                     <span className="text-muted-foreground">
-                      For every 1 currency spent
+                      For every 1 {currencySymbol || "currency"} spent
                     </span>
                     <div className="flex items-center gap-2">
                       <Input
@@ -1157,32 +1208,100 @@ export function SalonCustomerAppDashboard(props: {
                       }
                     />
                   </label>
-                  <label className="block text-xs space-y-1">
-                    <span className="text-muted-foreground">
-                      Points needed for 1 currency off
-                    </span>
-                    <Input
-                      type="number"
-                      min={1}
-                      step="0.01"
-                      className="max-w-[140px]"
-                      value={loyalty.redeem_points_per_currency}
-                      onChange={(e) =>
-                        setLoyalty({
-                          ...loyalty,
-                          redeem_points_per_currency: Number(e.target.value) || 1,
-                        })
-                      }
-                    />
-                    <span className="text-[11px] text-muted-foreground">
-                      e.g. 100 means 100 points = 1 off at checkout
-                    </span>
-                  </label>
+
+                  <div className="space-y-2">
+                    <p className="text-xs text-muted-foreground">
+                      Your redeem rule (uses salon currency:{" "}
+                      <span className="font-medium text-foreground">
+                        {currencySymbol || "currency"}
+                      </span>
+                      )
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Input
+                        type="number"
+                        min={1}
+                        step="1"
+                        className="w-[100px]"
+                        value={redeemPointsInput}
+                        onChange={(e) => {
+                          const nextPoints = e.target.value;
+                          setRedeemPointsInput(nextPoints);
+                          const points = Number(nextPoints);
+                          const off = Number(redeemOffInput);
+                          if (!loyalty) return;
+                          if (!Number.isFinite(points) || points <= 0) return;
+                          if (!Number.isFinite(off) || off <= 0) return;
+                          setLoyalty({
+                            ...loyalty,
+                            redeem_points_per_currency: redeemRateFromPair(
+                              points,
+                              off
+                            ),
+                          });
+                        }}
+                      />
+                      <span className="text-xs font-medium">points</span>
+                      <span className="text-xs text-muted-foreground">=</span>
+                      <Input
+                        type="number"
+                        min={0.01}
+                        step="0.01"
+                        className="w-[100px]"
+                        value={redeemOffInput}
+                        onChange={(e) => {
+                          const nextOff = e.target.value;
+                          setRedeemOffInput(nextOff);
+                          const points = Number(redeemPointsInput);
+                          const off = Number(nextOff);
+                          if (!loyalty) return;
+                          if (!Number.isFinite(points) || points <= 0) return;
+                          if (!Number.isFinite(off) || off <= 0) return;
+                          setLoyalty({
+                            ...loyalty,
+                            redeem_points_per_currency: redeemRateFromPair(
+                              points,
+                              off
+                            ),
+                          });
+                        }}
+                      />
+                      <span className="text-xs font-medium">
+                        {currencySymbol || "currency"} off
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {[
+                        { label: `100 pts = 100 ${currencySymbol || ""}`, points: 100, off: 100 },
+                        { label: `100 pts = 1 ${currencySymbol || ""}`, points: 100, off: 1 },
+                        { label: `50 pts = 1 ${currencySymbol || ""}`, points: 50, off: 1 },
+                      ].map((chip) => (
+                        <button
+                          key={chip.label}
+                          type="button"
+                          disabled={pending || !loyalty.enabled}
+                          className="rounded-md border px-2 py-1 text-[11px] text-muted-foreground transition hover:border-primary/40 hover:text-foreground disabled:opacity-50"
+                          onClick={() => applyRedeemPair(chip.points, chip.off)}
+                        >
+                          {chip.label.trim()}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      Examples: <strong>100 points = 100 {currencySymbol || "Rs"}</strong>{" "}
+                      for rupee parity, or{" "}
+                      <strong>100 points = 1 {currencySymbol || "$"}</strong> for
+                      dollar-style redeem. POS and the mobile app both use this rule.
+                    </p>
+                  </div>
+
                   <div className="rounded-md border border-dashed bg-background px-3 py-2 text-xs text-muted-foreground space-y-1">
                     <p className="font-medium text-foreground">Live example</p>
-                    {buildLoyaltyRulesPreview(loyalty).map((line) => (
-                      <p key={line}>• {line}</p>
-                    ))}
+                    {buildLoyaltyRulesPreview(loyalty, 1000, currencySymbol).map(
+                      (line) => (
+                        <p key={line}>• {line}</p>
+                      )
+                    )}
                   </div>
                 </div>
               </div>

@@ -97,3 +97,35 @@ export function canAccessWorkspace(
 ): boolean {
   return visibleWorkspaces(input).some((w) => w.id === id);
 }
+
+/** Routes allowed in every workspace (billing, settings, platform). */
+export function isWorkspaceSharedPath(pathname: string): boolean {
+  if (!pathname) return true;
+  return (
+    pathname.startsWith("/billing") ||
+    pathname.startsWith("/settings") ||
+    pathname.startsWith("/platform")
+  );
+}
+
+export function isMarketplacePath(pathname: string): boolean {
+  return pathname === "/marketplace" || pathname.startsWith("/marketplace/");
+}
+
+export function isCustomerAppPath(pathname: string): boolean {
+  return pathname === "/customer-app" || pathname.startsWith("/customer-app/");
+}
+
+/**
+ * Whether the current URL belongs to the active workspace.
+ * Shared paths always match; otherwise path family must match mode.
+ */
+export function pathMatchesWorkspace(
+  pathname: string,
+  mode: WorkspaceId
+): boolean {
+  if (!pathname || isWorkspaceSharedPath(pathname)) return true;
+  if (mode === "marketplace") return isMarketplacePath(pathname);
+  if (mode === "customer_app") return isCustomerAppPath(pathname);
+  return !isMarketplacePath(pathname) && !isCustomerAppPath(pathname);
+}

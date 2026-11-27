@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Image, Pressable, Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useApp } from "../src/context/AppContext";
 import {
@@ -9,12 +9,9 @@ import {
   Screen,
 } from "../src/components/ui";
 import { PinField } from "../src/components/PinField";
+import { AuthBrandBanner } from "../src/components/AuthBrandBanner";
 import { THEME_PRESETS, type ThemePresetId } from "../src/theme/presets";
 import { radius, space } from "../src/theme";
-import {
-  DEFAULT_BRAND_LOGO,
-  DEFAULT_BRAND_LOGO_ASPECT,
-} from "../src/brand/defaults";
 
 type Step = "register" | "theme";
 
@@ -246,24 +243,7 @@ export default function OnboardingScreen() {
 
   return (
     <Screen>
-      <View
-        style={{
-          alignSelf: "center",
-          width: "72%",
-          maxWidth: 280,
-          borderRadius: radius.lg,
-          overflow: "hidden",
-          backgroundColor: "#4A0A12",
-          marginBottom: 8,
-        }}
-      >
-        <Image
-          source={DEFAULT_BRAND_LOGO}
-          style={{ width: "100%", aspectRatio: DEFAULT_BRAND_LOGO_ASPECT }}
-          resizeMode="contain"
-          accessibilityLabel="Hair and Care"
-        />
-      </View>
+      <AuthBrandBanner />
       <Text style={{ fontSize: 26, fontWeight: "900", color: theme.text, letterSpacing: -0.4 }}>
         Create account
       </Text>

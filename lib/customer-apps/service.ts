@@ -119,14 +119,61 @@ async function getCustomerAppByOrgUncached(
   organizationId: string
 ): Promise<CustomerAppRow | null> {
   const admin = caAdmin();
-  const { data } = await admin
+  // 1) Owner org of the customer app
+  const { data: owned } = await admin
     .from("customer_apps")
     .select(
       "id, organization_id, slug, display_name, status, enabled_at, published_at, suspended_at, deactivated_at, created_at, updated_at"
     )
     .eq("organization_id", organizationId)
     .maybeSingle();
-  return (data as CustomerAppRow | null) ?? null;
+  if (owned) return owned as CustomerAppRow;
+
+  // 2) Assigned salon location (customer_app_salons) — POS/mobile multi-store
+  const { data: link } = await admin
+    .from("customer_app_salons")
+    .select("customer_app_id")
+    .eq("organization_id", organizationId)
+    .eq("status", "active")
+    .maybeSingle();
+  if (!link?.customer_app_id) return null;
+
+  const { data: assigned } = await admin
+    .from("customer_apps")
+    .select(
+      "id, organization_id, slug, display_name, status, enabled_at, published_at, suspended_at, deactivated_at, created_at, updated_at"
+    )
+    .eq("id", link.customer_app_id)
+    .maybeSingle();
+  return (assigned as CustomerAppRow | null) ?? null;
+}
+
+/** Owner org + active assigned salons for a customer app. */
+export async function getCustomerAppOrganizationIds(
+  customerAppId: string
+): Promise<string[]> {
+  const admin = caAdmin();
+  const [{ data: app }, { data: salons }] = await Promise.all([
+    admin
+      .from("customer_apps")
+      .select("organization_id")
+      .eq("id", customerAppId)
+      .maybeSingle(),
+    admin
+      .from("customer_app_salons")
+      .select("organization_id")
+      .eq("customer_app_id", customerAppId)
+      .eq("status", "active"),
+  ]);
+  if (!app?.organization_id) return [];
+  return [
+    ...new Set([
+      app.organization_id as string,
+      ...((salons ?? []) as { organization_id: string }[]).map(
+        (s) => s.organization_id
+      ),
+    ]),
+  ];
 }
 
 /** Hot path (app layout / mode switch) — short TTL, tag-invalidated on status changes. */

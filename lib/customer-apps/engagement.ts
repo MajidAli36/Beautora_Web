@@ -85,16 +85,47 @@ export async function getLoyaltyRules(customerAppId: string): Promise<LoyaltyRul
   };
 }
 
+function sanitizeLoyaltyRules(rules: LoyaltyRules): LoyaltyRules {
+  const redeemRate = Number(rules.redeem_points_per_currency);
+  return {
+    enabled: Boolean(rules.enabled),
+    points_per_currency: Math.max(0, Number(rules.points_per_currency) || 0),
+    points_per_completed_booking: Math.max(
+      0,
+      Math.trunc(Number(rules.points_per_completed_booking) || 0)
+    ),
+    points_per_product_purchase: Math.max(
+      0,
+      Math.trunc(Number(rules.points_per_product_purchase) || 0)
+    ),
+    welcome_bonus_points: Math.max(
+      0,
+      Math.trunc(Number(rules.welcome_bonus_points) || 0)
+    ),
+    // Must stay > 0 — POS/QR redeem divides by this rate.
+    redeem_points_per_currency:
+      Number.isFinite(redeemRate) && redeemRate > 0 ? redeemRate : 100,
+    min_redeem_points: Math.max(0, Math.trunc(Number(rules.min_redeem_points) || 0)),
+    expiry_days:
+      rules.expiry_days == null
+        ? null
+        : Math.max(0, Math.trunc(Number(rules.expiry_days) || 0)),
+    show_on_customer_app: rules.show_on_customer_app !== false,
+    rules_note: String(rules.rules_note ?? "").slice(0, 2000),
+  };
+}
+
 export async function upsertLoyaltyRules(
   customerAppId: string,
   actorUserId: string,
   rules: LoyaltyRules
 ): Promise<void> {
   const admin = caAdmin();
+  const safe = sanitizeLoyaltyRules(rules);
   const { error } = await admin.from("customer_app_loyalty_rules").upsert(
     {
       customer_app_id: customerAppId,
-      ...rules,
+      ...safe,
       updated_by: actorUserId,
       updated_at: new Date().toISOString(),
     },
@@ -107,8 +138,8 @@ export async function upsertLoyaltyRules(
     {
       customer_app_id: customerAppId,
       feature_key: "loyalty",
-      enabled: rules.enabled,
-      state: rules.enabled ? "published" : "disabled",
+      enabled: safe.enabled,
+      state: safe.enabled ? "published" : "disabled",
       updated_at: new Date().toISOString(),
     },
     { onConflict: "customer_app_id,feature_key" }

@@ -24,6 +24,10 @@ import { SYNCOPS } from "@/lib/print/syncops";
 import { currencyFromCountry } from "@/lib/currency/from-country";
 import { runWithCurrency } from "@/lib/currency/runtime.server";
 import { parseProductIntent } from "@/lib/auth/account-types";
+import {
+  pathMatchesWorkspace,
+  workspaceLanding,
+} from "@/lib/workspaces";
 
 export const metadata: Metadata = {
   title: {
@@ -118,6 +122,15 @@ export default async function AppLayout({
   // Customer app mode / route — only when Super Admin enabled the app
   if (onCustomerApp && !customerAppEnabled && !locked) {
     redirect("/dashboard");
+  }
+
+  // Keep cookie mode and URL in sync (prevents App chrome + Salon dashboard).
+  if (
+    pathname &&
+    !locked &&
+    !pathMatchesWorkspace(pathname, effectiveAppMode)
+  ) {
+    redirect(workspaceLanding(effectiveAppMode));
   }
 
   // Server-side feature gate (not only client NavRouteGuard)

@@ -14,6 +14,7 @@
     "test:payroll": "npx tsx --test lib/payroll/calculate.test.ts lib/payroll/late.test.ts",
     "test:marketplace": "npx tsx --test lib/marketplace/pricing.test.ts",
     "test:customer-auth": "npx tsx --test lib/customer-apps/pin-crypto.test.ts",
+    "test:loyalty": "npx tsx --test lib/customer-apps/loyalty-math.test.ts",
     "db:push": "node scripts/db-push.mjs",
     "db:link": "node scripts/db-link.mjs",
     "db:seed": "node scripts/seed-data.mjs",

@@ -13,17 +13,20 @@ import {
 import {
   calculateEarnPoints,
   calculateRedeem,
+  isPosVirtualCardEnabled,
 } from "@/lib/customer-apps/loyalty-math";
 import { notify } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { CreditCard } from "lucide-react";
+import { ChevronDown, ChevronUp, CreditCard } from "lucide-react";
 
 type Props = {
   customerId: string;
   customerPhone: string | null | undefined;
+  /** APP / LINKED members usually already have a Virtual Card. */
+  customerType?: "INHOUSE" | "APP" | "LINKED" | null;
   /** Invoice total after current discount — used for earn preview. */
   cartNetSpend?: number;
   hasService?: boolean;
@@ -35,9 +38,17 @@ type Props = {
   onApplyDiscount: (amount: number) => void;
 };
 
+function customerLikelyHasCard(lookup: PosLoyaltyLookup | null): boolean {
+  // Auto-open only when there is a real points history/balance.
+  // 0 pts stays collapsed (optional) so empty redeem UI does not clutter POS.
+  if (!lookup) return false;
+  return lookup.balance > 0 || lookup.recent.length > 0;
+}
+
 export function PosVirtualCardPanel({
   customerId,
   customerPhone,
+  customerType = null,
   cartNetSpend = 0,
   hasService = false,
   hasProduct = false,
@@ -53,6 +64,9 @@ export function PosVirtualCardPanel({
   const [qrToken, setQrToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
+  /** Optional panel — collapsed unless this customer already has a card. */
+  const [expanded, setExpanded] = useState(false);
+  const [manualExpand, setManualExpand] = useState(false);
 
   useEffect(() => {
     startTransition(() => {
@@ -66,12 +80,17 @@ export function PosVirtualCardPanel({
     setRedeemPts("");
     setGrantPts("");
     setQrToken("");
-    if (!ctx?.available || !customerPhone) return;
+    setManualExpand(false);
+    if (!ctx?.available || !customerPhone) {
+      setExpanded(false);
+      return;
+    }
     startTransition(() => {
       void lookupPosLoyaltyByPhone(customerPhone).then((res) => {
         if (res.error) {
           setLookup(null);
           setLookupError(res.error);
+          setExpanded(false);
           return;
         }
         if (res.data) {
@@ -80,10 +99,14 @@ export function PosVirtualCardPanel({
           if (res.data.rules.min_redeem_points > 0) {
             setRedeemPts(String(res.data.rules.min_redeem_points));
           }
+          setExpanded(customerLikelyHasCard(res.data));
         }
       });
     });
-  }, [ctx?.available, customerPhone, customerId, refreshKey]);
+  }, [ctx?.available, customerPhone, customerId, customerType, refreshKey]);
+
+  const hasCard = customerLikelyHasCard(lookup);
+  const showPanel = expanded || manualExpand;
 
   const redeemPreview = useMemo(() => {
     if (!lookup || !ctx?.rules) return null;
@@ -105,30 +128,9 @@ export function PosVirtualCardPanel({
     });
   }, [ctx?.rules, cartNetSpend, hasService, hasProduct]);
 
-  if (!ctx) {
-    return (
-      <div className="rounded-lg border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
-        Checking Virtual Card…
-      </div>
-    );
-  }
-
-  if (!ctx.available) {
-    return (
-      <div className="rounded-lg border border-dashed border-border bg-muted/10 p-3">
-        <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
-          <CreditCard className="size-4" />
-          Virtual Card
-          <Badge variant="secondary" className="text-[10px]">
-            Off
-          </Badge>
-        </div>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {ctx.reason ||
-            "Enable & publish the Customer App with Points & rules to use Virtual Card on POS."}
-        </p>
-      </div>
-    );
+  // Hidden while loading, when loyalty is off, or when Customer App is not published.
+  if (!isPosVirtualCardEnabled(ctx)) {
+    return null;
   }
 
   async function refresh() {
@@ -141,6 +143,9 @@ export function PosVirtualCardPanel({
     if (res.data) {
       setLookup(res.data);
       setLookupError(null);
+      if (customerLikelyHasCard(res.data)) {
+        setExpanded(true);
+      }
     }
   }
 
@@ -245,34 +250,82 @@ export function PosVirtualCardPanel({
     }
   }
 
+  // Compact optional entry — customers without a card keep POS uncluttered.
+  if (!showPanel) {
+    return (
+      <button
+        type="button"
+        onClick={() => setManualExpand(true)}
+        className="flex w-full items-center justify-between gap-2 rounded-lg border border-dashed border-border bg-muted/10 px-3 py-2.5 text-left transition-colors hover:bg-muted/20"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <CreditCard className="size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0">
+            <span className="block text-sm font-medium text-foreground">
+              Virtual Card
+              <Badge variant="secondary" className="ml-2 text-[10px]">
+                Optional
+              </Badge>
+            </span>
+            <span className="block text-[11px] text-muted-foreground">
+              {customerPhone
+                ? pending
+                  ? "Checking card…"
+                  : hasCard
+                    ? `${lookup?.balance ?? 0} pts available`
+                    : "No card yet — open only if this customer uses points"
+                : "Open to redeem QR or attach points after selecting a customer"}
+            </span>
+          </span>
+        </span>
+        <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+      </button>
+    );
+  }
+
   return (
     <div className="space-y-3 rounded-lg border border-primary/25 bg-primary/5 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <CreditCard className="size-4 text-primary" />
           <p className="text-sm font-semibold">Virtual Card</p>
-          <Badge className="text-[10px]">Live</Badge>
+          <Badge className="text-[10px]">{hasCard ? "Live" : "Optional"}</Badge>
         </div>
-        {lookup ? (
-          <div className="text-right">
-            <p className="text-base font-bold tabular-nums text-primary">
-              {lookup.balance} pts
-            </p>
-            {lookup.currencyValueEstimate > 0 ? (
-              <p className="text-[11px] text-muted-foreground">
-                ≈ {lookup.currencyValueEstimate} redeemable off
+        <div className="flex items-center gap-2">
+          {lookup ? (
+            <div className="text-right">
+              <p className="text-base font-bold tabular-nums text-primary">
+                {lookup.balance} pts
               </p>
-            ) : null}
-          </div>
-        ) : (
-          <p className="text-xs text-muted-foreground">
-            {customerPhone
-              ? pending
-                ? "Loading points…"
-                : lookupError || "No card yet — add points to create"
-              : "Select customer with phone"}
-          </p>
-        )}
+              {lookup.currencyValueEstimate > 0 ? (
+                <p className="text-[11px] text-muted-foreground">
+                  ≈ {lookup.currencyValueEstimate} redeemable off
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              {customerPhone
+                ? pending
+                  ? "Loading points…"
+                  : lookupError || "No card yet — add points to create"
+                : "Select customer with phone"}
+            </p>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-8 px-2"
+            onClick={() => {
+              setManualExpand(false);
+              setExpanded(false);
+            }}
+            aria-label="Hide Virtual Card"
+          >
+            <ChevronUp className="size-4" />
+          </Button>
+        </div>
       </div>
 
       {ctx.rulesSummary?.length ? (
@@ -336,7 +389,7 @@ export function PosVirtualCardPanel({
                 ? ` · keep ${redeemPreview.remainderPoints}`
                 : ""}
             </p>
-          ) : redeemPreview?.error && redeemPts ? (
+          ) : redeemPreview?.error && redeemPts && hasCard ? (
             <p className="text-[11px] text-amber-700 dark:text-amber-400">
               {redeemPreview.error}
             </p>

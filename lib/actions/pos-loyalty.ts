@@ -15,9 +15,12 @@ import {
   calculateEarnPoints,
   calculateRedeem,
   estimateCurrencyValue,
+  formatRedeemRatioLabel,
   normalizeLoyaltyPhone,
   phoneDigitCount,
 } from "@/lib/customer-apps/loyalty-math";
+import { isPublishedLive } from "@/lib/customer-apps/types";
+import { getCurrencyConfig } from "@/lib/currency/runtime";
 import type { ActionResult } from "@/types/commerce";
 
 export type PosLoyaltyContext = {
@@ -40,6 +43,7 @@ export type PosLoyaltyLookup = {
 };
 
 function rulesSummary(rules: LoyaltyRules): string[] {
+  const sym = getCurrencyConfig().symbol;
   const lines: string[] = [];
   if (rules.rules_note?.trim()) lines.push(rules.rules_note.trim());
   if (rules.welcome_bonus_points > 0) {
@@ -52,12 +56,12 @@ function rulesSummary(rules: LoyaltyRules): string[] {
     lines.push(`Product on sale: +${rules.points_per_product_purchase} pts`);
   }
   if (rules.points_per_currency > 0) {
-    lines.push(`Spend: +${rules.points_per_currency} pt(s) per currency unit`);
+    lines.push(`Spend: +${rules.points_per_currency} pt(s) per ${sym || "currency unit"}`);
   }
   lines.push(`Min redeem: ${rules.min_redeem_points} pts`);
   if (rules.redeem_points_per_currency > 0) {
     lines.push(
-      `${rules.redeem_points_per_currency} pts ≈ 1 currency unit off at checkout`
+      `${formatRedeemRatioLabel(rules.redeem_points_per_currency, `${sym || "currency"} off`)} at checkout`
     );
   }
   return lines;
@@ -97,7 +101,7 @@ async function requirePosLoyaltyApp() {
         "Customer app is not enabled for this store. Ask Super Admin to enable it.",
     };
   }
-  if (app.status !== "published") {
+  if (!isPublishedLive(app.status)) {
     return {
       org,
       app,
@@ -130,10 +134,11 @@ export async function getPosLoyaltyContext(): Promise<PosLoyaltyContext> {
         reason: "Customer app not enabled for this store",
       };
     }
-    if (app.status !== "published") {
+    // Draft / setup / approved / suspended / deactivated → never show Virtual Card on POS.
+    if (!isPublishedLive(app.status)) {
       return {
         available: false,
-        reason: `App status: ${app.status} — publish from Customer App, then enable Points & rules`,
+        reason: `App is not published (${app.status}). Publish from Customer App to show Virtual Card on POS.`,
         appId: app.id,
         appSlug: app.slug,
         appStatus: app.status,
@@ -157,7 +162,7 @@ export async function getPosLoyaltyContext(): Promise<PosLoyaltyContext> {
       appStatus: app.status,
       rules,
       rulesSummary: rulesSummary(rules),
-      calcPreview: buildLoyaltyRulesPreview(rules),
+      calcPreview: buildLoyaltyRulesPreview(rules, 1000, getCurrencyConfig().symbol),
     };
   } catch (e) {
     return {
@@ -350,30 +355,13 @@ export async function redeemPosLoyaltyByPhone(input: {
     }
 
     const { upsertAppCustomer } = await import("@/lib/customer-apps/domain");
-    const { caAdmin } = await import("@/lib/customer-apps/admin");
-    const admin = caAdmin();
-    const { data: existingRow } = await admin
-      .from("customer_app_customers")
-      .select("id")
-      .eq("customer_app_id", ctx.app.id)
-      .eq("phone", phone)
-      .maybeSingle();
-
-    const appCustomer = await upsertAppCustomer({
+    // Link CRM customer if needed — never award welcome mid-redeem (balance must match calc).
+    await upsertAppCustomer({
       customerAppId: ctx.app.id,
       organizationId: ctx.org.organizationId,
       firstName: "POS",
       phone,
       salonCustomerId: input.salonCustomerId ?? null,
-    });
-
-    await maybeAwardWelcomeBonus({
-      customerAppId: ctx.app.id,
-      organizationId: ctx.org.organizationId,
-      phone,
-      appCustomerId: appCustomer.id,
-      rules: ctx.rules,
-      isNewAppCustomer: !existingRow,
     });
 
     const result = await awardLoyaltyPoints({
@@ -422,9 +410,18 @@ export async function redeemPosLoyaltyQr(input: {
       return { error: ctx.error || "Unavailable" };
     }
 
+    // Accept QR stamped for owner or any assigned salon of this app (multi-location).
+    const { getCustomerAppOrganizationIds } = await import(
+      "@/lib/customer-apps/service"
+    );
+    const organizationIds = await getCustomerAppOrganizationIds(ctx.app.id);
+    if (!organizationIds.includes(ctx.org.organizationId)) {
+      return { error: "This store is not linked to the customer app." };
+    }
+
     const result = await redeemLoyaltyQr({
       customerAppId: ctx.app.id,
-      organizationIds: [ctx.org.organizationId],
+      organizationIds,
       token: input.token.trim(),
       points: input.points,
       reason: input.reason,

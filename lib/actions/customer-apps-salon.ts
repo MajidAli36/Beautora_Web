@@ -320,6 +320,7 @@ export async function salonSaveLoyaltyRules(rules: LoyaltyRules): Promise<Action
   try {
     const { app, user, org } = await requireEnabledApp();
     await upsertLoyaltyRules(app.id, user.id, rules);
+    // Keep mobile published config.features.loyalty in sync with rules.enabled
     await syncFeatureOnDraftAndLive(
       app.id,
       user.id,
@@ -342,10 +343,14 @@ export async function salonSaveLoyaltyRules(rules: LoyaltyRules): Promise<Action
         },
       });
     } else {
-      const { invalidateCustomerAppPublishedCache } = await import(
-        "@/lib/customer-apps/service"
-      );
+      const {
+        getCustomerAppOrganizationIds,
+        invalidateCustomerAppByOrgCache,
+        invalidateCustomerAppPublishedCache,
+      } = await import("@/lib/customer-apps/service");
       invalidateCustomerAppPublishedCache(app.slug);
+      const orgIds = await getCustomerAppOrganizationIds(app.id);
+      for (const id of orgIds) invalidateCustomerAppByOrgCache(id);
     }
     revalidatePath("/customer-app");
     return { success: true };

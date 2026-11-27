@@ -1,14 +1,10 @@
 import { useState } from "react";
-import { Image, Pressable, Text, View } from "react-native";
+import { Pressable, Text } from "react-native";
 import { router } from "expo-router";
 import { useApp } from "../src/context/AppContext";
 import { Field, Muted, PrimaryButton, Screen } from "../src/components/ui";
 import { PinField } from "../src/components/PinField";
-import {
-  DEFAULT_BRAND_LOGO,
-  DEFAULT_BRAND_LOGO_ASPECT,
-} from "../src/brand/defaults";
-import { radius } from "../src/theme";
+import { AuthBrandBanner } from "../src/components/AuthBrandBanner";
 
 export default function PinLoginScreen() {
   const { theme, profile, loginWithPin, bundle } = useApp();
@@ -49,24 +45,7 @@ export default function PinLoginScreen() {
 
   return (
     <Screen>
-      <View
-        style={{
-          alignSelf: "center",
-          width: "72%",
-          maxWidth: 280,
-          borderRadius: radius.lg,
-          overflow: "hidden",
-          backgroundColor: "#4A0A12",
-          marginBottom: 8,
-        }}
-      >
-        <Image
-          source={DEFAULT_BRAND_LOGO}
-          style={{ width: "100%", aspectRatio: DEFAULT_BRAND_LOGO_ASPECT }}
-          resizeMode="contain"
-          accessibilityLabel="Hair and Care"
-        />
-      </View>
+      <AuthBrandBanner />
       <Text style={{ fontSize: 26, fontWeight: "900", color: theme.text, letterSpacing: -0.4 }}>
         Log in
       </Text>

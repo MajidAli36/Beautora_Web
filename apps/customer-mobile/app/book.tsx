@@ -61,10 +61,8 @@ async function uriToDataUrl(uri: string, mimeFallback: string): Promise<string |
     for (let i = 0; i < bytes.length; i += 1) {
       binary += String.fromCharCode(bytes[i]!);
     }
-    const b64 =
-      typeof btoa === "function"
-        ? btoa(binary)
-        : Buffer.from(bytes).toString("base64");
+    if (typeof btoa !== "function") return null;
+    const b64 = btoa(binary);
     return `data:${mime};base64,${b64}`;
   } catch {
     return null;

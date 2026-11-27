@@ -1,0 +1,92 @@
+# EAS reads this from the Git repo root (replaces all .gitignore).
+# Only exclude monorepo / cache bloat — never apps/customer-mobile sources.
+
+# --- deps / caches (EAS installs on the server) ---
+node_modules/
+**/node_modules/
+.pnp
+.pnp.*
+.yarn/*
+.expo/
+**/.expo/
+.turbo
+.cache
+.vercel
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+*.log
+
+# --- secrets ---
+.env
+.env.local
+.env.*.local
+.secrets/
+*.pem
+*.p12
+*.key
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+.cursor/
+
+# --- Next.js / Contabo web app (ROOT only — keep apps/customer-mobile) ---
+/.next/
+/out/
+/build/
+/dist/
+/coverage/
+/app/
+/components/
+/hooks/
+/lib/
+/public/
+/supabase/
+/scripts/
+/deployment/
+/docs/
+/types/
+/middleware.ts
+/next.config.ts
+/next.config.js
+/next.config.mjs
+/docker-compose.yml
+/Dockerfile
+/.dockerignore
+/eslint.config.mjs
+/postcss.config.mjs
+/tailwind.config.ts
+/tsconfig.json
+/package.json
+/package-lock.json
+/AGENTS.md
+/CLAUDE.md
+/DEPLOYMENT_CONTABO.md
+/MARKETPLACE_ARCHITECTURE.md
+/SEO_ARCHITECTURE.md
+/SEO_CONTENT_PLAN.md
+/SEO_IMPLEMENTATION_PLAN.md
+/README.md
+
+# --- device agent (exe/zip) — was ~600MB of the upload ---
+/device_agent/
+
+# --- mobile local artifacts only ---
+/apps/customer-mobile/dist/
+/apps/customer-mobile/.expo-web-test/
+/apps/customer-mobile/web-build/
+/apps/customer-mobile/android/
+/apps/customer-mobile/ios/
+/apps/customer-mobile/eas-fail-log*
+/apps/customer-mobile/eas-archive-test/
+
+# --- git + local inspect ---
+.git
+.git/
+/eas-archive-test/

@@ -8,6 +8,9 @@ export const revalidate = 15;
 export async function GET(request: Request) {
   const ctx = await resolveCustomerAppRequest(request);
   if ("error" in ctx) return jsonError(ctx.error, ctx.status);
+  if (!ctx.settings.features.deals) {
+    return jsonError("Deals feature is disabled", 403);
+  }
 
   const deals = await listAppDeals(ctx.app.id, true);
   const now = Date.now();

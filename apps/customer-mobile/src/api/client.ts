@@ -409,15 +409,21 @@ export async function syncCustomerAppBundle() {
       features.online_appointments !== false
         ? fetchServices().catch(() => ({ services: [] as ServiceRow[] }))
         : Promise.resolve({ services: [] as ServiceRow[] }),
-      fetchProducts().catch(() => ({ products: [] as ProductRow[] })),
-      fetchDeals().catch(() => ({ deals: [] as DealRow[] })),
+      features.product_catalog
+        ? fetchProducts().catch(() => ({ products: [] as ProductRow[] }))
+        : Promise.resolve({ products: [] as ProductRow[] }),
+      features.deals
+        ? fetchDeals().catch(() => ({ deals: [] as DealRow[] }))
+        : Promise.resolve({ deals: [] as DealRow[] }),
       fetchReels().catch(() => ({ reels: [] as ReelRow[] })),
       features.leaderboard
         ? fetchLeaderboard().catch(() => null)
         : Promise.resolve(null),
-      fetchNotifications().catch(() => ({
-        notifications: [] as PublicNotification[],
-      })),
+      features.notifications
+        ? fetchNotifications().catch(() => ({
+            notifications: [] as PublicNotification[],
+          }))
+        : Promise.resolve({ notifications: [] as PublicNotification[] }),
     ]);
 
   return {

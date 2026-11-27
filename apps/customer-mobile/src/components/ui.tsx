@@ -366,7 +366,7 @@ export function MenuRow({
 }
 
 export const PrimaryButton = forwardRef<
-  View,
+  React.ElementRef<typeof Pressable>,
   {
     label: string;
     onPress?: () => void;
@@ -445,7 +445,7 @@ export function AppFlashBanner() {
 }
 
 export const OutlineButton = forwardRef<
-  View,
+  React.ElementRef<typeof Pressable>,
   {
     label: string;
     onPress?: () => void;
