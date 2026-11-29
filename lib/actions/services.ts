@@ -19,6 +19,12 @@ const serviceSchema = z.object({
   category_id: z.string().optional(),
   price: z.coerce.number().min(0, "Price must be positive"),
   duration_minutes: z.coerce.number().int().min(1, "Duration must be at least 1 minute"),
+  /** Empty / omitted → null (use generic booking bonus from loyalty rules). */
+  loyalty_points: z.preprocess((v) => {
+    if (v === "" || v === null || v === undefined) return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }, z.number().int().min(0).nullable()),
   is_active: z.coerce.boolean().default(true),
 });
 
@@ -131,6 +137,7 @@ export async function createService(
     category_id: categoryId && categoryId !== "none" ? categoryId : undefined,
     price: formData.get("price"),
     duration_minutes: formData.get("duration_minutes"),
+    loyalty_points: formData.get("loyalty_points"),
     is_active: formData.get("is_active") === "on",
   });
 
@@ -151,6 +158,7 @@ export async function createService(
       description: parsed.data.description ?? null,
       price: parsed.data.price,
       duration_minutes: parsed.data.duration_minutes,
+      loyalty_points: parsed.data.loyalty_points,
       is_active: parsed.data.is_active,
     },
   });
@@ -169,6 +177,7 @@ export async function createService(
       description: parsed.data.description ?? null,
       price: parsed.data.price,
       duration_minutes: parsed.data.duration_minutes,
+      loyalty_points: parsed.data.loyalty_points,
       is_active: parsed.data.is_active,
     })
     .select("id")
@@ -186,6 +195,7 @@ export async function createService(
           description: parsed.data.description ?? null,
           price: parsed.data.price,
           duration_minutes: parsed.data.duration_minutes,
+          loyalty_points: parsed.data.loyalty_points,
           is_active: parsed.data.is_active,
         },
       });
@@ -218,6 +228,7 @@ export async function updateService(
     category_id: categoryId && categoryId !== "none" ? categoryId : undefined,
     price: formData.get("price"),
     duration_minutes: formData.get("duration_minutes"),
+    loyalty_points: formData.get("loyalty_points"),
     is_active: formData.get("is_active") === "on",
   });
 
@@ -234,6 +245,7 @@ export async function updateService(
       description: parsed.data.description ?? null,
       price: parsed.data.price,
       duration_minutes: parsed.data.duration_minutes,
+      loyalty_points: parsed.data.loyalty_points,
       is_active: parsed.data.is_active,
     })
     .eq("id", id)
@@ -566,7 +578,7 @@ export async function getServicesWithUsage() {
     supabase
       .from("services")
       .select(
-        "id, organization_id, category_id, name, description, duration_minutes, price, is_active, created_at, updated_at, deleted_at, category:service_categories(id, name)"
+        "id, organization_id, category_id, name, description, duration_minutes, price, loyalty_points, is_active, created_at, updated_at, deleted_at, category:service_categories(id, name)"
       )
       .eq("organization_id", org.organizationId)
       .is("deleted_at", null)

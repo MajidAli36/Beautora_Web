@@ -395,7 +395,12 @@ export default function BookScreen() {
                   <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 10 }}>
                     <View style={{ flex: 1 }}>
                       <Text style={{ fontWeight: "800", color: theme.text }}>{s.name}</Text>
-                      <Muted>{s.duration_minutes} min</Muted>
+                      <Muted>
+                        {s.duration_minutes} min
+                        {s.loyalty_points != null && s.loyalty_points > 0
+                          ? ` · +${s.loyalty_points} pts`
+                          : ""}
+                      </Muted>
                       {s.description ? <Muted>{s.description}</Muted> : null}
                     </View>
                     <Text style={{ fontWeight: "900", color: theme.primary }}>
@@ -558,6 +563,46 @@ export default function BookScreen() {
                 {selectedSalon?.booking_payment_instructions?.trim() ||
                   "Please send payment and upload a screenshot below. The salon confirms after review."}
               </Muted>
+
+              {(selectedSalon?.payment_accounts ?? []).length > 0 ? (
+                <View style={{ gap: 8, marginTop: 8 }}>
+                  <Text style={{ fontWeight: "800", color: theme.text, fontSize: 13 }}>
+                    Send to
+                  </Text>
+                  {(selectedSalon?.payment_accounts ?? []).map((a) => (
+                    <View
+                      key={a.id}
+                      style={{
+                        borderWidth: 1,
+                        borderColor: theme.border,
+                        borderRadius: 12,
+                        padding: 10,
+                        backgroundColor: theme.bgSoft,
+                        gap: 2,
+                      }}
+                    >
+                      <Text style={{ fontWeight: "800", color: theme.text }}>
+                        {a.label}
+                        {a.account_type ? ` · ${a.account_type}` : ""}
+                      </Text>
+                      {a.account_title ? (
+                        <Muted>Title: {a.account_title}</Muted>
+                      ) : null}
+                      {a.bank_name ? <Muted>Bank: {a.bank_name}</Muted> : null}
+                      <Text
+                        style={{
+                          fontWeight: "800",
+                          color: theme.primary,
+                          letterSpacing: 0.3,
+                        }}
+                      >
+                        {a.account_number}
+                      </Text>
+                      {a.extra_note ? <Muted>{a.extra_note}</Muted> : null}
+                    </View>
+                  ))}
+                </View>
+              ) : null}
 
               <SectionHeader title="Payment screenshot *" />
               {proofPreview ? (

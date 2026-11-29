@@ -28,6 +28,7 @@ export type EditableService = {
   description: string | null;
   price: number;
   duration_minutes: number;
+  loyalty_points?: number | null;
   is_active: boolean;
   category_id: string | null;
   category: { id: string; name: string } | null;
@@ -162,6 +163,22 @@ function EditServiceForm({
           required
           defaultValue={service.duration_minutes}
         />
+      </div>
+      <div className="space-y-2 sm:col-span-2">
+        <Label htmlFor={`edit_svc_pts_${service.id}`}>Loyalty points (optional)</Label>
+        <Input
+          id={`edit_svc_pts_${service.id}`}
+          name="loyalty_points"
+          type="number"
+          min={0}
+          step={1}
+          defaultValue={service.loyalty_points ?? ""}
+          placeholder="Use base booking points"
+        />
+        <p className="text-xs text-muted-foreground">
+          Custom points for this service when sold at POS. Blank = Customer App base booking
+          points.
+        </p>
       </div>
       <div className="flex items-center gap-2">
         <input

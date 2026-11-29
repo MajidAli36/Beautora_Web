@@ -67,6 +67,7 @@ export function ServicesTable({
             service.description ?? "",
             service.category?.name ?? "",
             service.is_active ? "active" : "inactive",
+            service.loyalty_points != null ? `points ${service.loyalty_points}` : "base",
             (service.usageCount ?? 0) > 0 ? "in-house" : "",
           ].join(" "),
         emptyFiltered: (
@@ -83,6 +84,7 @@ export function ServicesTable({
                 <TableHead>Category</TableHead>
                 <TableHead>Price</TableHead>
                 <TableHead>Duration</TableHead>
+                <TableHead>Points</TableHead>
                 <TableHead>In-house</TableHead>
                 <TableHead>Status</TableHead>
                 {canManage && <TableHead className="min-w-[280px]" />}
@@ -95,6 +97,13 @@ export function ServicesTable({
                   <TableCell>{service.category?.name ?? "—"}</TableCell>
                   <TableCell>{formatCurrency(service.price)}</TableCell>
                   <TableCell>{formatDuration(service.duration_minutes)}</TableCell>
+                  <TableCell>
+                    {service.loyalty_points != null ? (
+                      <Badge variant="outline">+{service.loyalty_points}</Badge>
+                    ) : (
+                      <span className="text-muted-foreground">Base</span>
+                    )}
+                  </TableCell>
                   <TableCell>
                     {(service.usageCount ?? 0) > 0 ? (
                       <Badge variant="outline">{service.usageCount} product(s)</Badge>

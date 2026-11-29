@@ -32,10 +32,23 @@ import { CustomerPicker } from "@/components/features/customers/customer-picker"
 import { CustomerFormSheet } from "@/components/features/customers/customer-form-sheet";
 import { MarkNoShowButton } from "@/components/features/online-booking/mark-no-show-button";
 import { AppointmentPicker } from "@/components/features/pos/appointment-picker";
-import { PosVirtualCardPanel } from "@/components/features/pos/pos-virtual-card";
-import { awardPosLoyaltyForSale } from "@/lib/actions/pos-loyalty";
+import {
+  PosVirtualCardPanel,
+  type StagedLoyaltyRedeem,
+} from "@/components/features/pos/pos-virtual-card";
+import {
+  awardPosLoyaltyForSale,
+  redeemPosLoyaltyByPhone,
+  redeemPosLoyaltyQr,
+} from "@/lib/actions/pos-loyalty";
 
-type CatalogService = { id: string; name: string; price: number; duration_minutes: number };
+type CatalogService = {
+  id: string;
+  name: string;
+  price: number;
+  duration_minutes: number;
+  loyalty_points?: number | null;
+};
 type CatalogProduct = { id: string; name: string; retail_price: number; stock_quantity: number };
 type CatalogPackage = { id: string; name: string; price: number };
 type CatalogCustomer = {
@@ -108,6 +121,9 @@ export function PosTerminal({
   const [usageLines, setUsageLines] = useState<UsageLine[]>([]);
   const [usageLoading, setUsageLoading] = useState(false);
   const [loyaltyRefreshKey, setLoyaltyRefreshKey] = useState(0);
+  /** Points redeem staged for cart discount — DB write only on Complete sale. */
+  const [pendingLoyaltyRedeem, setPendingLoyaltyRedeem] =
+    useState<StagedLoyaltyRedeem | null>(null);
 
   useEffect(() => {
     setAppointments(initialAppointments);
@@ -331,7 +347,19 @@ export function PosTerminal({
     if (appt) applyAppointment(appt, loadServices);
   }
 
+  function clearStagedLoyaltyRedeem() {
+    if (pendingLoyaltyRedeem) {
+      setDiscount((d) =>
+        roundMoney(
+          Math.max(0, d - (pendingLoyaltyRedeem.discountAmount || 0))
+        )
+      );
+    }
+    setPendingLoyaltyRedeem(null);
+  }
+
   function handleCustomerChange(nextCustomerId: string) {
+    clearStagedLoyaltyRedeem();
     if (!nextCustomerId) {
       setCustomerId("");
       setAppointmentId("");
@@ -595,13 +623,64 @@ export function PosTerminal({
     if (result.saleId) {
       const phone =
         customerOptions.find((c) => c.id === customerId)?.phone?.trim() || "";
+      const staged = pendingLoyaltyRedeem;
+      // Commit staged redeem only after the sale exists — aborting checkout keeps points.
+      if (staged && staged.points > 0) {
+        if (staged.mode === "qr" && staged.qrToken) {
+          const redeem = await redeemPosLoyaltyQr({
+            token: staged.qrToken,
+            points: staged.points,
+            reason: "POS QR redeem (on complete sale)",
+            maxDiscountCurrency: staged.discountAmount,
+          });
+          if (redeem.error) {
+            notify.warning(
+              `Sale saved, but points redeem failed: ${redeem.error}`
+            );
+          } else {
+            notify.success(
+              `Redeemed ${redeem.redeemed} pts · ${redeem.discountAmount} off`
+            );
+            setLoyaltyRefreshKey((k) => k + 1);
+          }
+        } else if (phone) {
+          const redeem = await redeemPosLoyaltyByPhone({
+            phone,
+            points: staged.points,
+            salonCustomerId: customerId || null,
+            maxDiscountCurrency: staged.discountAmount,
+            reason: "POS service redeem (on complete sale)",
+          });
+          if (redeem.error) {
+            notify.warning(
+              `Sale saved, but points redeem failed: ${redeem.error}`
+            );
+          } else {
+            notify.success(
+              `Redeemed ${redeem.redeemed} pts · ${redeem.discountAmount} off`
+            );
+            setLoyaltyRefreshKey((k) => k + 1);
+          }
+        }
+        setPendingLoyaltyRedeem(null);
+      }
       if (phone) {
+        const serviceLines = cart
+          .filter((i) => i.itemType === "SERVICE")
+          .map((i) => {
+            const svc = services.find((s) => s.id === i.itemId);
+            return {
+              loyaltyPoints: svc?.loyalty_points ?? null,
+              quantity: i.quantity,
+            };
+          });
         const earn = await awardPosLoyaltyForSale({
           saleId: result.saleId,
           phone,
           saleTotal: total,
-          hasService: cart.some((i) => i.itemType === "SERVICE"),
+          hasService: serviceLines.length > 0,
           hasProduct: cart.some((i) => i.itemType === "PRODUCT"),
+          serviceLines,
           salonCustomerId: customerId || null,
         });
         if (earn.awardedPoints && earn.awardedPoints > 0) {
@@ -610,6 +689,7 @@ export function PosTerminal({
         }
       }
       setCart([]);
+      setPendingLoyaltyRedeem(null);
       await printSaleReceipt(result.saleId);
       router.push(`/sales/${result.saleId}`);
       router.refresh();
@@ -1044,11 +1124,33 @@ export function PosTerminal({
           cartNetSpend={total}
           hasService={cart.some((i) => i.itemType === "SERVICE")}
           hasProduct={cart.some((i) => i.itemType === "PRODUCT")}
-          maxRedeemDiscount={roundMoney(Math.max(0, subtotal - discountAmount))}
+          maxRedeemDiscount={roundMoney(
+            Math.max(
+              0,
+              subtotal -
+                discountAmount +
+                (pendingLoyaltyRedeem?.discountAmount ?? 0)
+            )
+          )}
           refreshKey={loyaltyRefreshKey}
-          onApplyDiscount={(amount) =>
-            setDiscount((prev) => roundMoney(prev + amount))
-          }
+          stagedRedeem={pendingLoyaltyRedeem}
+          onStageRedeem={(staged) => {
+            setDiscount((prev) => {
+              const withoutOld = roundMoney(
+                Math.max(0, prev - (pendingLoyaltyRedeem?.discountAmount ?? 0))
+              );
+              return roundMoney(withoutOld + staged.discountAmount);
+            });
+            setPendingLoyaltyRedeem(staged);
+          }}
+          onClearStagedRedeem={() => {
+            setDiscount((prev) =>
+              roundMoney(
+                Math.max(0, prev - (pendingLoyaltyRedeem?.discountAmount ?? 0))
+              )
+            );
+            setPendingLoyaltyRedeem(null);
+          }}
         />
 
         {customerId ? (

@@ -789,7 +789,7 @@ export async function getPosCatalog() {
   const [services, products, packages, staff] = await Promise.all([
     supabase
       .from("services")
-      .select("id, name, price, duration_minutes")
+      .select("id, name, price, duration_minutes, loyalty_points")
       .eq("organization_id", org.organizationId)
       .eq("is_active", true)
       .is("deleted_at", null)

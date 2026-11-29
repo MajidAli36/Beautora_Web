@@ -4,8 +4,13 @@ import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AppProvider, useApp } from "../src/context/AppContext";
 import { AppFlashBanner, LoadingState } from "../src/components/ui";
+import {
+  addForegroundNotificationListener,
+  addNotificationResponseListener,
+} from "../src/notifications/push";
 
 const TABS_HREF = "/(tabs)" as Href;
+const NOTIFICATIONS_HREF = "/notifications" as Href;
 
 function RootStack() {
   const {
@@ -15,6 +20,7 @@ function RootStack() {
     needsOnboarding,
     needsPinUnlock,
     isDark,
+    showFlash,
   } = useApp();
   const title =
     bundle?.config.settings.branding.appName || "Hair and Care";
@@ -46,6 +52,24 @@ function RootStack() {
       router.replace(TABS_HREF);
     }
   }, [needsOnboarding, needsPinUnlock, ready, router, segments]);
+
+  useEffect(() => {
+    if (!ready || needsOnboarding || needsPinUnlock) return;
+    const tapSub = addNotificationResponseListener(() => {
+      router.push(NOTIFICATIONS_HREF);
+    });
+    const fgSub = addForegroundNotificationListener((titleText, body) => {
+      showFlash({
+        title: titleText || "Salon update",
+        body: body || undefined,
+        tone: "info",
+      });
+    });
+    return () => {
+      tapSub.remove();
+      fgSub.remove();
+    };
+  }, [needsOnboarding, needsPinUnlock, ready, router, showFlash]);
 
   if (!ready) return <LoadingState label="Opening…" />;
 

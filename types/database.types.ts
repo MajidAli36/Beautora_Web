@@ -645,6 +645,7 @@ export type Database = {
           description: string | null;
           price: number;
           duration_minutes: number;
+          loyalty_points: number | null;
           is_active: boolean;
           deleted_at: string | null;
           deleted_by: string | null;
@@ -662,6 +663,7 @@ export type Database = {
           description?: string | null;
           price?: number;
           duration_minutes?: number;
+          loyalty_points?: number | null;
           is_active?: boolean;
           deleted_at?: string | null;
           deleted_by?: string | null;
@@ -679,6 +681,7 @@ export type Database = {
           description?: string | null;
           price?: number;
           duration_minutes?: number;
+          loyalty_points?: number | null;
           is_active?: boolean;
           deleted_at?: string | null;
           deleted_by?: string | null;

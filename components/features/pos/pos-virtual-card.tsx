@@ -5,8 +5,7 @@ import {
   adjustPosLoyaltyPoints,
   getPosLoyaltyContext,
   lookupPosLoyaltyByPhone,
-  redeemPosLoyaltyByPhone,
-  redeemPosLoyaltyQr,
+  previewPosLoyaltyQr,
   type PosLoyaltyContext,
   type PosLoyaltyLookup,
 } from "@/lib/actions/pos-loyalty";
@@ -22,6 +21,14 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { ChevronDown, ChevronUp, CreditCard } from "lucide-react";
 
+export type StagedLoyaltyRedeem = {
+  mode: "phone" | "qr";
+  points: number;
+  discountAmount: number;
+  /** Present when staging from QR — committed on Complete sale. */
+  qrToken?: string;
+};
+
 type Props = {
   customerId: string;
   customerPhone: string | null | undefined;
@@ -31,11 +38,15 @@ type Props = {
   cartNetSpend?: number;
   hasService?: boolean;
   hasProduct?: boolean;
-  /** Remaining currency that can still be discounted (subtotal − discount). */
+  /** Remaining currency that can still be discounted (subtotal − discount + staged). */
   maxRedeemDiscount?: number;
   /** Bump after checkout so balance reloads if cashier stays on POS. */
   refreshKey?: number;
-  onApplyDiscount: (amount: number) => void;
+  /** Staged redeem waiting for Complete sale (not written to DB yet). */
+  stagedRedeem?: StagedLoyaltyRedeem | null;
+  /** Apply only stages cart discount — DB redeem happens on Complete sale. */
+  onStageRedeem: (staged: StagedLoyaltyRedeem) => void;
+  onClearStagedRedeem?: () => void;
 };
 
 function customerLikelyHasCard(lookup: PosLoyaltyLookup | null): boolean {
@@ -54,7 +65,9 @@ export function PosVirtualCardPanel({
   hasProduct = false,
   maxRedeemDiscount = 0,
   refreshKey = 0,
-  onApplyDiscount,
+  stagedRedeem = null,
+  onStageRedeem,
+  onClearStagedRedeem,
 }: Props) {
   const [ctx, setCtx] = useState<PosLoyaltyContext | null>(null);
   const [lookup, setLookup] = useState<PosLoyaltyLookup | null>(null);
@@ -149,68 +162,63 @@ export function PosVirtualCardPanel({
     }
   }
 
-  async function onRedeemPhone() {
+  function stagePhoneRedeem() {
     if (!customerPhone) {
       notify.error("Select a customer with a phone number.");
       return;
     }
-    setBusy(true);
-    try {
-      const res = await redeemPosLoyaltyByPhone({
-        phone: customerPhone,
-        points: Number(redeemPts),
-        salonCustomerId: customerId || null,
-        maxDiscountCurrency: maxRedeemDiscount,
-        reason: "POS service redeem",
-      });
-      if (res.error) {
-        notify.error(res.error);
-        return;
-      }
-      if (res.discountAmount && res.discountAmount > 0) {
-        onApplyDiscount(res.discountAmount);
-        const kept =
-          res.remainderPoints && res.remainderPoints > 0
-            ? ` · ${res.remainderPoints} pts kept`
-            : "";
-        notify.success(
-          `Redeemed ${res.redeemed} pts · ${res.discountAmount} off${kept}`
-        );
-      } else {
-        notify.success(`Redeemed ${res.redeemed} points`);
-      }
-      await refresh();
-    } finally {
-      setBusy(false);
+    if (!lookup || !ctx?.rules) {
+      notify.error("Load the customer Virtual Card first.");
+      return;
     }
+    const calc = calculateRedeem(lookup.rules, {
+      requestedPoints: Number(redeemPts),
+      balance: lookup.balance,
+      maxDiscountCurrency: maxRedeemDiscount,
+    });
+    if (calc.error || calc.pointsToRedeem < 1 || calc.discountAmount < 1) {
+      notify.error(calc.error || "Nothing to redeem against this cart.");
+      return;
+    }
+    onStageRedeem({
+      mode: "phone",
+      points: calc.pointsToRedeem,
+      discountAmount: calc.discountAmount,
+    });
+    notify.success(
+      `Staged ${calc.pointsToRedeem} pts · ${calc.discountAmount} off (commits on Complete sale)`
+    );
   }
 
-  async function onRedeemQr() {
+  async function stageQrRedeem() {
     if (!qrToken.trim()) {
       notify.error("Paste the customer's Virtual Card QR token.");
       return;
     }
     setBusy(true);
     try {
-      const res = await redeemPosLoyaltyQr({
+      const res = await previewPosLoyaltyQr({
         token: qrToken.trim(),
         points: Number(redeemPts) || ctx?.rules?.min_redeem_points || 0,
-        reason: "POS QR redeem",
         maxDiscountCurrency: maxRedeemDiscount,
       });
       if (res.error) {
         notify.error(res.error);
         return;
       }
-      if (res.discountAmount && res.discountAmount > 0) {
-        onApplyDiscount(res.discountAmount);
+      if (!res.pointsToRedeem || !res.discountAmount) {
+        notify.error("Nothing to redeem against this cart.");
+        return;
       }
+      onStageRedeem({
+        mode: "qr",
+        points: res.pointsToRedeem,
+        discountAmount: res.discountAmount,
+        qrToken: qrToken.trim(),
+      });
       notify.success(
-        `QR redeemed ${res.redeemed} pts` +
-          (res.discountAmount ? ` · ${res.discountAmount} off` : "")
+        `Staged QR ${res.pointsToRedeem} pts · ${res.discountAmount} off (commits on Complete sale)`
       );
-      setQrToken("");
-      await refresh();
     } finally {
       setBusy(false);
     }
@@ -295,9 +303,13 @@ export function PosVirtualCardPanel({
           {lookup ? (
             <div className="text-right">
               <p className="text-base font-bold tabular-nums text-primary">
-                {lookup.balance} pts
+                {Math.max(0, lookup.balance - (stagedRedeem?.points ?? 0))} pts
               </p>
-              {lookup.currencyValueEstimate > 0 ? (
+              {stagedRedeem ? (
+                <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                  {stagedRedeem.points} pts staged · not deducted yet
+                </p>
+              ) : lookup.currencyValueEstimate > 0 ? (
                 <p className="text-[11px] text-muted-foreground">
                   ≈ {lookup.currencyValueEstimate} redeemable off
                 </p>
@@ -373,18 +385,38 @@ export function PosVirtualCardPanel({
               size="sm"
               className="h-8 shrink-0"
               disabled={!customerPhone || busy || !!redeemPreview?.error}
-              onClick={() => void onRedeemPhone()}
+              onClick={() => stagePhoneRedeem()}
             >
               Apply
             </Button>
           </div>
+          <p className="text-[11px] text-muted-foreground">
+            Apply only updates this cart. Points leave the card when you{" "}
+            <span className="font-medium text-foreground">Complete sale</span>.
+          </p>
+          {stagedRedeem ? (
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <Badge variant="secondary">
+                Staged {stagedRedeem.points} pts · {stagedRedeem.discountAmount} off
+              </Badge>
+              {onClearStagedRedeem ? (
+                <button
+                  type="button"
+                  className="text-muted-foreground underline underline-offset-2"
+                  onClick={() => onClearStagedRedeem()}
+                >
+                  Clear
+                </button>
+              ) : null}
+            </div>
+          ) : null}
           {redeemPreview && !redeemPreview.error && redeemPreview.discountAmount > 0 ? (
             <p className="text-[11px] text-muted-foreground">
-              Will apply{" "}
+              Preview{" "}
               <span className="font-medium text-foreground">
                 {redeemPreview.discountAmount} off
               </span>{" "}
-              · deduct {redeemPreview.pointsToRedeem} pts
+              · {redeemPreview.pointsToRedeem} pts
               {redeemPreview.remainderPoints > 0
                 ? ` · keep ${redeemPreview.remainderPoints}`
                 : ""}
@@ -436,9 +468,9 @@ export function PosVirtualCardPanel({
             variant="secondary"
             className="h-8 shrink-0"
             disabled={busy}
-            onClick={() => void onRedeemQr()}
+            onClick={() => void stageQrRedeem()}
           >
-            Scan
+            Apply QR
           </Button>
         </div>
       </div>

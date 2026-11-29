@@ -17,6 +17,7 @@ export const DEFAULT_BRAND = {
   brandName: "Hair and Care Salon",
   salonDisplayName: "Hair and Care Salon",
   shortDescription: "Hair · Beauty · Care — book, earn rewards, look your best.",
+  /** Default theme: Off-white · Burgundy · Golden */
   primaryColor: "#4A0A12",
   accentColor: "#D4AF37",
   whatsappNumber: "+923001234567",

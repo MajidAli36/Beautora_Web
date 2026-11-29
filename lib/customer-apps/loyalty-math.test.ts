@@ -49,7 +49,38 @@ describe("calculateEarnPoints", () => {
     );
     assert.equal(earn.spendPoints, 2000);
     assert.equal(earn.productBonus, 5);
+    assert.equal(earn.servicePoints, 0);
     assert.equal(earn.total, 2005);
+  });
+
+  it("sums custom per-service points and skips base booking bonus", () => {
+    const earn = calculateEarnPoints(baseRules, {
+      netSpend: 1000,
+      hasService: true,
+      hasProduct: false,
+      serviceLines: [
+        { loyaltyPoints: 50, quantity: 1 },
+        { loyaltyPoints: 25, quantity: 2 },
+      ],
+    });
+    assert.equal(earn.servicePoints, 100);
+    assert.equal(earn.bookingBonus, 0);
+    assert.equal(earn.total, 1100);
+  });
+
+  it("keeps base booking bonus for services without custom points", () => {
+    const earn = calculateEarnPoints(baseRules, {
+      netSpend: 500,
+      hasService: true,
+      hasProduct: false,
+      serviceLines: [
+        { loyaltyPoints: 40, quantity: 1 },
+        { loyaltyPoints: null, quantity: 1 },
+      ],
+    });
+    assert.equal(earn.servicePoints, 40);
+    assert.equal(earn.bookingBonus, 10);
+    assert.equal(earn.total, 550);
   });
 });
 

@@ -45,16 +45,16 @@ export type ThemePreset = {
 export const THEME_PRESETS: ThemePreset[] = [
   {
     id: "salon",
-    name: "Hair and Care",
-    description: "Default — maroon, cream & gold (salon brand)",
+    name: "Salon classic",
+    description: "Default — off-white, burgundy & gold",
     primary: DEFAULT_PRIMARY,
     accent: DEFAULT_ACCENT,
-    bg: "#F7F0E8",
-    bgSoft: "#EFE4D8",
-    card: "#FFFBF7",
+    bg: "#F8F4EE",
+    bgSoft: "#F0E6DA",
+    card: "#FFFCF8",
     text: "#2A0A0E",
     muted: "#8B6B5C",
-    border: "#E0D0C0",
+    border: "#E2D4C4",
   },
   {
     id: "ocean",

@@ -45,6 +45,7 @@ import {
   saveSelectedStore,
   type SelectedStore,
 } from "../storage/store";
+import { registerForPushNotifications } from "../notifications/push";
 import {
   buildThemeFromPreset,
   isDarkTheme,
@@ -619,6 +620,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     preferences.pinSet &&
     preferences.themeSelected &&
     !pinUnlocked;
+
+  /** Register OS push token so alerts work when the app is closed. */
+  useEffect(() => {
+    if (!ready || !selectedStore?.slug) return;
+    if (needsOnboarding || needsPinUnlock) return;
+    void registerForPushNotifications(sessionToken);
+  }, [
+    ready,
+    selectedStore?.slug,
+    sessionToken,
+    needsOnboarding,
+    needsPinUnlock,
+  ]);
 
   const value: AppContextValue = {
     ready,

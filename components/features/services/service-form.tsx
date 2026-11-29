@@ -59,6 +59,20 @@ export function ServiceForm({ categories }: ServiceFormProps) {
           defaultValue={30}
         />
       </div>
+      <div className="space-y-2">
+        <Label htmlFor="loyalty_points">Loyalty points (optional)</Label>
+        <Input
+          id="loyalty_points"
+          name="loyalty_points"
+          type="number"
+          min={0}
+          step={1}
+          placeholder="Use base booking points"
+        />
+        <p className="text-xs text-muted-foreground">
+          Leave blank to use the generic booking points from Customer App → Points &amp; rules.
+        </p>
+      </div>
       <div className="flex items-center gap-2">
         <input
           id="is_active"

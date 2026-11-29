@@ -92,12 +92,22 @@ export async function createNotification(input: {
     )
     .single();
   if (error) throw new Error(error.message);
-  return data as CustomerAppNotification;
+  const row = data as CustomerAppNotification;
+  if (publish) {
+    const { sendExpoPushToApp } = await import("@/lib/customer-apps/push");
+    void sendExpoPushToApp(input.customerAppId, {
+      title: row.title,
+      body: row.body,
+      data: { kind: row.kind, notificationId: row.id },
+    });
+  }
+  return row;
 }
 
 /**
  * Best-effort published inbox item for mobile when catalog / rules change.
  * Never throws — product/deal saves must not fail because of notifications.
+ * Also sends OS-level Expo push when devices are registered.
  */
 export async function notifyCustomerAppAudience(input: {
   customerAppId: string;
@@ -124,15 +134,25 @@ export async function setNotificationPublished(
   published: boolean
 ): Promise<void> {
   const admin = caAdmin();
-  const { error } = await admin
+  const { data, error } = await admin
     .from("customer_app_notifications")
     .update({
       is_published: published,
       published_at: published ? new Date().toISOString() : null,
     })
     .eq("id", notificationId)
-    .eq("customer_app_id", customerAppId);
+    .eq("customer_app_id", customerAppId)
+    .select("id, title, body, kind")
+    .maybeSingle();
   if (error) throw new Error(error.message);
+  if (published && data) {
+    const { sendExpoPushToApp } = await import("@/lib/customer-apps/push");
+    void sendExpoPushToApp(customerAppId, {
+      title: data.title,
+      body: data.body,
+      data: { kind: data.kind, notificationId: data.id },
+    });
+  }
 }
 
 export async function deleteNotification(

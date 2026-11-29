@@ -22,13 +22,26 @@ export type EarnBreakdown = {
   spendPoints: number;
   bookingBonus: number;
   productBonus: number;
+  /** Sum of custom per-service points (when services set loyalty_points). */
+  servicePoints: number;
   total: number;
 };
 
+export type EarnServiceLine = {
+  /** Custom points on the service; null/undefined = use generic booking bonus. */
+  loyaltyPoints?: number | null;
+  quantity?: number;
+};
+
 /**
- * Points earned from a completed sale using admin loyalty rules.
+ * Points earned from a completed sale using admin loyalty rules + optional per-service overrides.
  * Spend points: floor(netSpend × points_per_currency).
- * Booking / product bonuses: flat once per sale when those item kinds exist.
+ * Service bonus:
+ *   - If any sold service has custom `loyalty_points`, sum (points × qty) for those lines.
+ *     Services without custom points still contribute the generic booking bonus once (if any
+ *     such line exists, or when only hasService is known).
+ *   - If no custom service points and hasService, use flat points_per_completed_booking once.
+ * Product bonus: flat once when hasProduct.
  */
 export function calculateEarnPoints(
   rules: Pick<
@@ -42,24 +55,49 @@ export function calculateEarnPoints(
     netSpend: number;
     hasService: boolean;
     hasProduct: boolean;
+    /** Optional cart service lines with per-service loyalty overrides. */
+    serviceLines?: EarnServiceLine[];
   }
 ): EarnBreakdown {
   const net = Math.max(0, Number(input.netSpend) || 0);
   const rate = Math.max(0, Number(rules.points_per_currency) || 0);
   const spendPoints = rate > 0 && net > 0 ? Math.floor(net * rate) : 0;
-  const bookingBonus =
-    input.hasService && rules.points_per_completed_booking > 0
-      ? Math.trunc(rules.points_per_completed_booking)
-      : 0;
+
+  const lines = input.serviceLines ?? [];
+  let servicePoints = 0;
+  let hasCustomService = false;
+  let hasBaseServiceLine = false;
+
+  for (const line of lines) {
+    const qty = Math.max(1, Math.trunc(Number(line.quantity) || 1));
+    if (line.loyaltyPoints != null && Number.isFinite(Number(line.loyaltyPoints))) {
+      hasCustomService = true;
+      servicePoints += Math.max(0, Math.trunc(Number(line.loyaltyPoints))) * qty;
+    } else {
+      hasBaseServiceLine = true;
+    }
+  }
+
+  const useGenericBooking =
+    input.hasService &&
+    rules.points_per_completed_booking > 0 &&
+    (lines.length === 0 || hasBaseServiceLine || (!hasCustomService && lines.length > 0));
+
+  const bookingBonus = useGenericBooking
+    ? Math.trunc(rules.points_per_completed_booking)
+    : 0;
+
   const productBonus =
     input.hasProduct && rules.points_per_product_purchase > 0
       ? Math.trunc(rules.points_per_product_purchase)
       : 0;
+
   return {
     spendPoints,
     bookingBonus,
     productBonus,
-    total: spendPoints + bookingBonus + productBonus,
+    servicePoints,
+    total: spendPoints + bookingBonus + productBonus + servicePoints,
   };
 }
 

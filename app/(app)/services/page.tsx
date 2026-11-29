@@ -41,6 +41,8 @@ export default async function ServicesPage() {
       description: s.description,
       price: Number(s.price),
       duration_minutes: s.duration_minutes,
+      loyalty_points:
+        s.loyalty_points == null ? null : Number(s.loyalty_points),
       is_active: s.is_active,
       category_id: s.category_id,
       category: s.category as { id: string; name: string } | null,

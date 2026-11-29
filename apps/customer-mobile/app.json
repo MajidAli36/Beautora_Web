@@ -30,8 +30,17 @@
       "usesCleartextTraffic": true,
       "permissions": [
         "android.permission.RECORD_AUDIO",
-        "android.permission.INTERNET"
+        "android.permission.INTERNET",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.VIBRATE",
+        "android.permission.RECEIVE_BOOT_COMPLETED"
       ]
+    },
+    "notification": {
+      "icon": "./assets/icon.png",
+      "color": "#4A0A12",
+      "androidMode": "default",
+      "androidCollapsedTitle": "#{unread_notifications} new updates"
     },
     "plugins": [
       "expo-router",
@@ -43,6 +52,14 @@
         "expo-image-picker",
         {
           "photosPermission": "Allow Hair and Care to upload your payment screenshot for booking advances."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon.png",
+          "color": "#4A0A12",
+          "defaultChannel": "salon-alerts"
         }
       ],
       [

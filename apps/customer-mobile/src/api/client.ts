@@ -271,6 +271,35 @@ export function fetchDeals() {
   return customerFetch<{ deals: DealRow[] }>("/api/customer/v1/deals");
 }
 
+/** Register Expo push token so OS alerts work when the app is closed. */
+export function registerPushTokenWithServer(input: {
+  token: string;
+  platform?: string | null;
+  deviceId?: string | null;
+  authToken?: string | null;
+}) {
+  return customerFetch<{ ok: boolean }>("/api/customer/v1/push-token", {
+    method: "POST",
+    authToken: input.authToken,
+    body: JSON.stringify({
+      token: input.token,
+      platform: input.platform || undefined,
+      deviceId: input.deviceId || undefined,
+    }),
+  });
+}
+
+export function unregisterPushTokenWithServer(input: {
+  token: string;
+  authToken?: string | null;
+}) {
+  return customerFetch<{ ok: boolean }>("/api/customer/v1/push-token", {
+    method: "DELETE",
+    authToken: input.authToken,
+    body: JSON.stringify({ token: input.token }),
+  });
+}
+
 export function fetchReels() {
   return customerFetch<{ reels: ReelRow[] }>("/api/customer/v1/reels");
 }

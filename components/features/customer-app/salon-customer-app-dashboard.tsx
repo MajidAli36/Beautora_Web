@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -26,6 +26,7 @@ import {
   salonCreateNotification,
   salonDeleteNotification,
   salonSaveLoyaltyRules,
+  salonSaveServiceLoyaltyPoints,
   salonToggleAppDeal,
   salonToggleAppProduct,
   salonToggleNotification,
@@ -224,7 +225,7 @@ export function SalonCustomerAppDashboard(props: {
     created_at: string;
   }[];
   notifications: CustomerAppNotification[];
-  services: { id: string; name: string }[];
+  services: { id: string; name: string; loyalty_points: number | null }[];
 }) {
   const {
     app,
@@ -241,8 +242,12 @@ export function SalonCustomerAppDashboard(props: {
     leaderboardTiers,
     pointsHistory,
     notifications,
-    services,
+    services: initialServices,
   } = props;
+  const [services, setServices] = useState(initialServices);
+  useEffect(() => {
+    setServices(initialServices);
+  }, [initialServices]);
 
   const router = useRouter();
   const currencySymbol = useCurrencySymbol();
@@ -1323,6 +1328,82 @@ export function SalonCustomerAppDashboard(props: {
               enabled.
             </p>
           )}
+
+          <div className="space-y-4 rounded-lg border p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="font-semibold">Points per service</h3>
+                <p className="text-sm text-muted-foreground">
+                  Set custom points for any service. Leave blank to use the generic booking
+                  points above. Also editable under{" "}
+                  <Link href="/services" className="underline underline-offset-2">
+                    Services
+                  </Link>
+                  .
+                </p>
+              </div>
+              <Button
+                size="sm"
+                disabled={pending || services.length === 0}
+                onClick={() =>
+                  run(
+                    () =>
+                      salonSaveServiceLoyaltyPoints(
+                        services.map((s) => ({
+                          id: s.id,
+                          loyalty_points: s.loyalty_points,
+                        }))
+                      ),
+                    "Service points saved"
+                  )
+                }
+              >
+                Save service points
+              </Button>
+            </div>
+            {services.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No active services yet. Add them under Services, then assign points here.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {services.map((svc) => (
+                  <div
+                    key={svc.id}
+                    className="flex flex-wrap items-center gap-3 rounded-md border bg-muted/10 px-3 py-2"
+                  >
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                      {svc.name}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        type="number"
+                        min={0}
+                        className="h-8 w-[110px]"
+                        value={svc.loyalty_points ?? ""}
+                        placeholder="Base"
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          const next =
+                            raw.trim() === ""
+                              ? null
+                              : Math.max(0, Math.trunc(Number(raw) || 0));
+                          setServices((prev) =>
+                            prev.map((row) =>
+                              row.id === svc.id
+                                ? { ...row, loyalty_points: next }
+                                : row
+                            )
+                          );
+                        }}
+                      />
+                      <span className="text-xs text-muted-foreground">pts</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
           <div className="space-y-4 rounded-lg border p-4">
             <div>

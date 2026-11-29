@@ -124,8 +124,8 @@ export default function MoreScreen() {
           />
         ) : null}
         <MenuRow
-          title="Our salons"
-          subtitle={`${bundle.salons.length} location(s)`}
+          title="Salon details"
+          subtitle={`${bundle.salons.length} location(s) · hours, contacts & accounts`}
           onPress={() => router.push("/salons")}
         />
         <MenuRow

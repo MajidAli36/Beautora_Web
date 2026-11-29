@@ -32,6 +32,7 @@ import {
 import type { CustomerAppSettings } from "@/lib/customer-apps/types";
 import type { ActionResult } from "@/types/commerce";
 import { caAdmin } from "@/lib/customer-apps/admin";
+import { createClient } from "@/lib/supabase/server";
 
 /** Salon OWNER/ADMIN = client admin for their org's customer app. */
 async function requireSalonAppAdmin() {
@@ -75,7 +76,11 @@ export async function getSalonCustomerAppDashboard() {
       leaderboardTiers: [],
       pointsHistory: [],
       notifications: [],
-      services: [] as { id: string; name: string }[],
+      services: [] as {
+        id: string;
+        name: string;
+        loyalty_points: number | null;
+      }[],
     };
   }
 
@@ -127,7 +132,7 @@ export async function getSalonCustomerAppDashboard() {
     listLeaderboardTiers(app.id),
     caAdmin()
       .from("services")
-      .select("id, name")
+      .select("id, name, loyalty_points")
       .eq("organization_id", org.organizationId)
       .eq("is_active", true)
       .is("deleted_at", null)
@@ -193,8 +198,44 @@ export async function getSalonCustomerAppDashboard() {
     leaderboardTiers: leaderboardTiersView,
     pointsHistory,
     notifications,
-    services: (servicesRes.data ?? []) as { id: string; name: string }[],
+    services: (servicesRes.data ?? []).map((s) => ({
+      id: s.id,
+      name: s.name,
+      loyalty_points:
+        s.loyalty_points == null ? null : Number(s.loyalty_points),
+    })),
   };
+}
+
+/** Batch-update per-service loyalty points from Customer App → Points & rules. */
+export async function salonSaveServiceLoyaltyPoints(
+  rows: { id: string; loyalty_points: number | null }[]
+): Promise<ActionResult> {
+  try {
+    const { org } = await requireEnabledApp();
+    const supabase = await createClient();
+    for (const row of rows) {
+      const pts =
+        row.loyalty_points == null || !Number.isFinite(row.loyalty_points)
+          ? null
+          : Math.max(0, Math.trunc(row.loyalty_points));
+      const { error } = await supabase
+        .from("services")
+        .update({ loyalty_points: pts })
+        .eq("id", row.id)
+        .eq("organization_id", org.organizationId)
+        .is("deleted_at", null);
+      if (error) return { error: error.message };
+    }
+    revalidatePath("/customer-app");
+    revalidatePath("/services");
+    revalidatePath("/pos");
+    return { success: true };
+  } catch (e) {
+    return {
+      error: e instanceof Error ? e.message : "Could not save service points",
+    };
+  }
 }
 
 export async function salonSaveCustomerAppDraft(
@@ -709,15 +750,26 @@ export async function salonGrantTestPoints(
       firstName: "Guest",
       phone,
     });
+    const delta = Math.trunc(points);
     await awardTypedPoints({
       customerAppId: app.id,
       organizationId: org.organizationId,
       phone,
       pointTypeId: type,
-      delta: Math.trunc(points),
+      delta,
       reason: "Salon adjustment",
       idempotencyKey: `manual:${app.id}:${phone}:${type}:${Date.now()}`,
       appCustomerId: appCustomer.id,
+    });
+    const { notifyCustomerPointsPush } = await import("@/lib/customer-apps/push");
+    notifyCustomerPointsPush({
+      customerAppId: app.id,
+      appCustomerId: appCustomer.id,
+      title: delta > 0 ? "Points added" : "Points updated",
+      body:
+        delta > 0
+          ? `You received +${delta} points from your salon.`
+          : `Your points were updated by ${delta}.`,
     });
     revalidatePath("/customer-app");
     return { success: true };

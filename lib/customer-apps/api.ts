@@ -61,21 +61,54 @@ export async function resolveCustomerAppRequest(request: Request) {
 
 export async function listScopedSalons(organizationIds: string[]) {
   const admin = createAdminClient();
-  const { data } = await admin
-    .from("organizations")
-    .select(
-      "id, name, slug, city, address, phone, tagline, public_booking_enabled, logo_path, booking_advance_amount, booking_advance_percent, booking_payment_instructions"
-    )
-    .in("id", organizationIds)
-    .eq("public_booking_enabled", true);
-  return data ?? [];
+  const [{ data: orgs }, { data: accounts }] = await Promise.all([
+    admin
+      .from("organizations")
+      .select(
+        "id, name, slug, city, address, phone, email, whatsapp_phone, tagline, arrival_notes, business_hours, public_booking_enabled, logo_path, booking_advance_amount, booking_advance_percent, booking_payment_instructions"
+      )
+      .in("id", organizationIds)
+      .eq("public_booking_enabled", true),
+    admin
+      .from("organization_payment_accounts")
+      .select(
+        "id, organization_id, account_type, label, account_title, account_number, bank_name, extra_note, is_active, sort_order"
+      )
+      .in("organization_id", organizationIds)
+      .eq("is_active", true)
+      .order("sort_order", { ascending: true })
+      .order("created_at", { ascending: true }),
+  ]);
+
+  const accountsByOrg = new Map<string, typeof accounts>();
+  for (const row of accounts ?? []) {
+    const list = accountsByOrg.get(row.organization_id) ?? [];
+    list.push(row);
+    accountsByOrg.set(row.organization_id, list);
+  }
+
+  return (orgs ?? []).map((org) => ({
+    ...org,
+    payment_accounts: (accountsByOrg.get(org.id) ?? []).map((a) => ({
+      id: a.id,
+      account_type: a.account_type,
+      label: a.label,
+      account_title: a.account_title,
+      account_number: a.account_number,
+      bank_name: a.bank_name,
+      extra_note: a.extra_note,
+      sort_order: a.sort_order,
+    })),
+  }));
 }
 
 export async function listScopedServices(organizationIds: string[]) {
   const admin = createAdminClient();
   const { data } = await admin
     .from("services")
-    .select("id, organization_id, name, description, duration_minutes, price, category_id")
+    .select(
+      "id, organization_id, name, description, duration_minutes, price, loyalty_points, category_id"
+    )
     .in("organization_id", organizationIds)
     .eq("is_active", true)
     .is("deleted_at", null)

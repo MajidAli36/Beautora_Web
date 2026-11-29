@@ -309,6 +309,17 @@ export async function adjustPosLoyaltyPoints(input: {
       appCustomerId: appCustomer.id,
     });
 
+    const { notifyCustomerPointsPush } = await import("@/lib/customer-apps/push");
+    notifyCustomerPointsPush({
+      customerAppId: ctx.app.id,
+      appCustomerId: appCustomer.id,
+      title: delta > 0 ? "Points added" : "Points updated",
+      body:
+        delta > 0
+          ? `+${delta} points added at the salon. Balance: ${result.balance ?? "—"}`
+          : `${delta} points adjusted at the salon. Balance: ${result.balance ?? "—"}`,
+    });
+
     return { success: true, balance: result.balance };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Adjust failed" };
@@ -356,7 +367,7 @@ export async function redeemPosLoyaltyByPhone(input: {
 
     const { upsertAppCustomer } = await import("@/lib/customer-apps/domain");
     // Link CRM customer if needed — never award welcome mid-redeem (balance must match calc).
-    await upsertAppCustomer({
+    const appCustomer = await upsertAppCustomer({
       customerAppId: ctx.app.id,
       organizationId: ctx.org.organizationId,
       firstName: "POS",
@@ -377,6 +388,14 @@ export async function redeemPosLoyaltyByPhone(input: {
       customerId: input.salonCustomerId ?? null,
     });
 
+    const { notifyCustomerPointsPush } = await import("@/lib/customer-apps/push");
+    notifyCustomerPointsPush({
+      customerAppId: ctx.app.id,
+      appCustomerId: appCustomer.id,
+      title: "Points redeemed",
+      body: `-${calc.pointsToRedeem} pts for ${calc.discountAmount} off. Balance: ${result.balance ?? "—"}`,
+    });
+
     return {
       success: true,
       balance: result.balance,
@@ -386,6 +405,62 @@ export async function redeemPosLoyaltyByPhone(input: {
     };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Redeem failed" };
+  }
+}
+
+/** Preview QR redeem without writing to the ledger (stage on POS until Complete sale). */
+export async function previewPosLoyaltyQr(input: {
+  token: string;
+  points: number;
+  maxDiscountCurrency?: number | null;
+}): Promise<
+  ActionResult & {
+    pointsToRedeem?: number;
+    discountAmount?: number;
+    remainderPoints?: number;
+    balance?: number;
+    phone?: string;
+  }
+> {
+  try {
+    const ctx = await requirePosLoyaltyApp();
+    if (ctx.error || !ctx.app || !ctx.rules) {
+      return { error: ctx.error || "Unavailable" };
+    }
+    const { verifyLoyaltyQrToken } = await import("@/lib/customer-apps/loyalty-qr");
+    const { getCustomerAppOrganizationIds } = await import(
+      "@/lib/customer-apps/service"
+    );
+    const organizationIds = await getCustomerAppOrganizationIds(ctx.app.id);
+    if (!organizationIds.includes(ctx.org.organizationId)) {
+      return { error: "This store is not linked to the customer app." };
+    }
+    const verified = verifyLoyaltyQrToken(input.token.trim());
+    if (!verified.ok) return { error: verified.error };
+    if (verified.claims.appId !== ctx.app.id) {
+      return { error: "QR belongs to a different customer app." };
+    }
+    if (!organizationIds.includes(verified.claims.orgId)) {
+      return { error: "QR salon is not assigned to this customer app." };
+    }
+    const phone = normalizeLoyaltyPhone(verified.claims.phone);
+    const bal = await getLoyaltyBalance(ctx.app.id, phone);
+    const calc = calculateRedeem(ctx.rules, {
+      requestedPoints: input.points,
+      balance: bal.balance,
+      maxDiscountCurrency: input.maxDiscountCurrency,
+    });
+    if (calc.error) return { error: calc.error, balance: bal.balance, phone };
+    return {
+      success: true,
+      pointsToRedeem: calc.pointsToRedeem,
+      discountAmount: calc.discountAmount,
+      remainderPoints: calc.remainderPoints,
+      balance: bal.balance,
+      phone,
+    };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "QR preview failed" };
   }
 }
 
@@ -451,6 +526,8 @@ export async function awardPosLoyaltyForSale(input: {
   saleTotal: number;
   hasService: boolean;
   hasProduct: boolean;
+  /** Cart service lines with optional per-service loyalty_points. */
+  serviceLines?: { loyaltyPoints?: number | null; quantity?: number }[];
   salonCustomerId?: string | null;
 }): Promise<ActionResult & { awardedPoints?: number; balance?: number }> {
   try {
@@ -468,6 +545,7 @@ export async function awardPosLoyaltyForSale(input: {
       netSpend: input.saleTotal,
       hasService: input.hasService,
       hasProduct: input.hasProduct,
+      serviceLines: input.serviceLines,
     });
     if (earn.total <= 0) return { success: true, awardedPoints: 0 };
 
@@ -502,6 +580,7 @@ export async function awardPosLoyaltyForSale(input: {
     const type = await ensureDefaultPointType(ctx.app.id);
     const reasonParts = [
       earn.spendPoints > 0 ? `spend ${earn.spendPoints}` : null,
+      earn.servicePoints > 0 ? `services ${earn.servicePoints}` : null,
       earn.bookingBonus > 0 ? `service ${earn.bookingBonus}` : null,
       earn.productBonus > 0 ? `product ${earn.productBonus}` : null,
     ].filter(Boolean);
@@ -516,6 +595,16 @@ export async function awardPosLoyaltyForSale(input: {
       idempotencyKey: `sale_earn:${input.saleId}`,
       appCustomerId: appCustomer.id,
     });
+
+    if (result.awarded && earn.total > 0) {
+      const { notifyCustomerPointsPush } = await import("@/lib/customer-apps/push");
+      notifyCustomerPointsPush({
+        customerAppId: ctx.app.id,
+        appCustomerId: appCustomer.id,
+        title: "You earned points",
+        body: `+${earn.total} pts from your visit. Balance: ${result.balance ?? "—"}`,
+      });
+    }
 
     return {
       success: true,

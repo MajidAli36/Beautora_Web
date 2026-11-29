@@ -43,14 +43,38 @@ export type AppConfigResponse = {
   organizationIds: string[];
 };
 
+export type SalonPaymentAccount = {
+  id: string;
+  account_type: string;
+  label: string;
+  account_title: string | null;
+  account_number: string;
+  bank_name: string | null;
+  extra_note: string | null;
+  sort_order?: number;
+};
+
+export type SalonBusinessHoursDay = {
+  day: string;
+  label: string;
+  closed: boolean;
+  open: string;
+  close: string;
+};
+
 export type SalonRow = {
   id: string;
   name: string;
   slug: string;
   city: string | null;
   phone: string | null;
+  email?: string | null;
+  whatsapp_phone?: string | null;
   tagline: string | null;
   address?: string | null;
+  arrival_notes?: string | null;
+  business_hours?: SalonBusinessHoursDay[] | null;
+  payment_accounts?: SalonPaymentAccount[];
   booking_advance_amount?: number | null;
   booking_advance_percent?: number | null;
   booking_payment_instructions?: string | null;
@@ -63,6 +87,7 @@ export type ServiceRow = {
   description: string | null;
   duration_minutes: number;
   price: number;
+  loyalty_points?: number | null;
 };
 
 export type StaffRow = {
