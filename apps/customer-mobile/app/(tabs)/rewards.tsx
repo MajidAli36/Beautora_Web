@@ -73,6 +73,9 @@ export default function RewardsScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={{ color: theme.text, fontWeight: "800", fontSize: 15 }}>
                     {t.name}
+                    {t.defaultPoints && t.defaultPoints > 0
+                      ? ` · ${t.defaultPoints} pts`
+                      : ""}
                   </Text>
                   {t.earnHint ? <Muted>{t.earnHint}</Muted> : null}
                   {t.description ? <Muted>{t.description}</Muted> : null}

@@ -426,6 +426,7 @@ export const DEMO_POINT_TYPES: PointTypeRow[] = [
     description: "Earned on completed appointments",
     color: "#0F766E",
     earnHint: "Complete a booking to earn visit points",
+    defaultPoints: 10,
   },
   {
     id: "pt-shop",

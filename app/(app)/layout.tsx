@@ -2,7 +2,7 @@ import { AppShell } from "@/components/layout/app-shell";
 import { SubscriptionCautionModal } from "@/components/billing/subscription-caution-modal";
 import { requireAuth } from "@/lib/auth/session";
 import { getActiveOrganization } from "@/lib/auth/organization";
-import { ROLE_LABELS } from "@/lib/permissions/roles";
+import { hasMinimumRole, ROLE_LABELS } from "@/lib/permissions/roles";
 import { getOrgPermissionConfig } from "@/lib/auth/permissions";
 import { getOrganizationSubscription, getPlatformAdminFlag } from "@/lib/actions/billing";
 import { getAppMode } from "@/lib/marketplace/actions";
@@ -79,9 +79,13 @@ export default async function AppLayout({
   const myStaffHref = linkedStaff ? `/staff/${linkedStaff.id}` : null;
   const staffNavAllowed = canAccessNavKey(org.role, "staff", effectiveOverrides);
 
-  // If cookie says customer_app but Super Admin never enabled it, fall back to salon POS.
+  // If cookie says customer_app but app isn't usable for this user, fall back to salon POS
+  // (avoids blank / infinite redirect loops on /customer-app).
+  const canManageCustomerApp = hasMinimumRole(org.role, "ADMIN");
   const effectiveAppMode =
-    appMode === "customer_app" && !customerAppEnabled ? "saas" : appMode;
+    appMode === "customer_app" && (!customerAppEnabled || !canManageCustomerApp)
+      ? "saas"
+      : appMode;
 
   let landingPath =
     effectiveAppMode === "marketplace"

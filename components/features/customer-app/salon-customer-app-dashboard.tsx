@@ -156,38 +156,52 @@ const POINT_TYPE_PRESETS: {
   name: string;
   earnHint: string;
   color: string;
+  defaultPoints: number;
 }[] = [
   {
     code: "visit",
     name: "Visit points",
     earnHint: "Earn on completed bookings and product purchases",
     color: "#0F766E",
+    defaultPoints: 10,
   },
   {
     code: "referral",
     name: "Referral",
     earnHint: "Invite a friend who books with us",
     color: "#2563EB",
+    defaultPoints: 100,
   },
   {
     code: "birthday",
     name: "Birthday",
     earnHint: "Bonus during your birthday month",
     color: "#DB2777",
+    defaultPoints: 50,
   },
   {
     code: "review",
     name: "Review bonus",
     earnHint: "Leave a review after your visit",
     color: "#D97706",
+    defaultPoints: 25,
   },
   {
     code: "vip",
     name: "VIP bonus",
     earnHint: "Extra points for loyalty members",
     color: "#7C3AED",
+    defaultPoints: 100,
   },
 ];
+
+const EMPTY_POINT_FORM = {
+  code: "",
+  name: "",
+  earnHint: "",
+  color: "#0F766E",
+  defaultPoints: "50",
+};
 
 const GRANT_QUICK_AMOUNTS = [10, 50, 100, 250, 500];
 
@@ -292,12 +306,11 @@ export function SalonCustomerAppDashboard(props: {
     imagePath: "",
     imagePreview: "",
   });
-  const [pointForm, setPointForm] = useState({
-    code: "",
-    name: "",
-    earnHint: "",
-    color: "#0F766E",
-  });
+  const [pointForm, setPointForm] = useState(EMPTY_POINT_FORM);
+  /** When set, the form edits this category instead of creating a new one. */
+  const [editingPointTypeId, setEditingPointTypeId] = useState<string | null>(
+    null
+  );
   const [grantForm, setGrantForm] = useState({ phone: "", points: "50", pointTypeId: "" });
   const [reelForm, setReelForm] = useState({
     title: "",
@@ -608,46 +621,61 @@ export function SalonCustomerAppDashboard(props: {
           >
             Add / update app customer
           </Button>
-          <div className="overflow-x-auto rounded-md border">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/40 text-left">
-                <tr>
-                  <th className="px-3 py-2">Name</th>
-                  <th className="px-3 py-2">Phone</th>
-                  <th className="px-3 py-2">Linked salon CRM</th>
-                </tr>
-              </thead>
-              <tbody>
-                {appCustomers.length === 0 ? (
-                  <tr>
-                    <td colSpan={3} className="px-3 py-6 text-center text-muted-foreground">
-                      No app customers yet.
-                    </td>
-                  </tr>
-                ) : (
-                  appCustomers.map((c) => (
-                    <tr key={c.id} className="border-t">
-                      <td className="px-3 py-2">
-                        {c.first_name} {c.last_name}
-                      </td>
-                      <td className="px-3 py-2">{c.phone}</td>
-                      <td className="px-3 py-2 text-xs text-muted-foreground">
-                        {c.salon_customer_id ? (
-                          <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
-                            Linked · POS ready
-                          </span>
-                        ) : (
-                          <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800">
-                            App only
-                          </span>
-                        )}
-                      </td>
+          <PaginatedList
+            items={appCustomers}
+            pageSize={10}
+            empty={
+              <p className="rounded-md border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">
+                No app customers yet.
+              </p>
+            }
+            search={{
+              placeholder: "Search name or phone…",
+              label: "Search app customers",
+              getText: (c) =>
+                `${c.first_name ?? ""} ${c.last_name ?? ""} ${c.phone} ${
+                  c.salon_customer_id ? "linked" : "app only"
+                }`,
+              emptyFiltered: (
+                <p className="text-sm text-muted-foreground">No customers match.</p>
+              ),
+            }}
+          >
+            {(slice) => (
+              <div className="overflow-x-auto rounded-md border">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/40 text-left">
+                    <tr>
+                      <th className="px-3 py-2">Name</th>
+                      <th className="px-3 py-2">Phone</th>
+                      <th className="px-3 py-2">Linked salon CRM</th>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  </thead>
+                  <tbody>
+                    {slice.map((c) => (
+                      <tr key={c.id} className="border-t">
+                        <td className="px-3 py-2">
+                          {c.first_name} {c.last_name}
+                        </td>
+                        <td className="px-3 py-2">{c.phone}</td>
+                        <td className="px-3 py-2 text-xs text-muted-foreground">
+                          {c.salon_customer_id ? (
+                            <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                              Linked · POS ready
+                            </span>
+                          ) : (
+                            <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800">
+                              App only
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </PaginatedList>
         </section>
       )}
 
@@ -657,38 +685,51 @@ export function SalonCustomerAppDashboard(props: {
             Only bookings that came through this customer app (source CUSTOMER_APP). Same
             records also appear in salon Appointments.
           </p>
-          <div className="overflow-x-auto rounded-md border">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/40 text-left">
-                <tr>
-                  <th className="px-3 py-2">When</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2">Booking #</th>
-                  <th className="px-3 py-2">Source</th>
-                </tr>
-              </thead>
-              <tbody>
-                {appBookings.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="px-3 py-6 text-center text-muted-foreground">
-                      No app bookings yet.
-                    </td>
-                  </tr>
-                ) : (
-                  appBookings.map((b) => (
-                    <tr key={b.id} className="border-t">
-                      <td className="px-3 py-2">
-                        {new Date(b.scheduled_at).toLocaleString()}
-                      </td>
-                      <td className="px-3 py-2">{b.status}</td>
-                      <td className="px-3 py-2">{b.booking_number || "—"}</td>
-                      <td className="px-3 py-2">{b.source}</td>
+          <PaginatedList
+            items={appBookings}
+            pageSize={10}
+            empty={
+              <p className="rounded-md border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">
+                No app bookings yet.
+              </p>
+            }
+            search={{
+              placeholder: "Search booking # or status…",
+              label: "Search app bookings",
+              getText: (b) =>
+                `${b.booking_number ?? ""} ${b.status} ${b.source} ${b.scheduled_at}`,
+              emptyFiltered: (
+                <p className="text-sm text-muted-foreground">No bookings match.</p>
+              ),
+            }}
+          >
+            {(slice) => (
+              <div className="overflow-x-auto rounded-md border">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/40 text-left">
+                    <tr>
+                      <th className="px-3 py-2">When</th>
+                      <th className="px-3 py-2">Status</th>
+                      <th className="px-3 py-2">Booking #</th>
+                      <th className="px-3 py-2">Source</th>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  </thead>
+                  <tbody>
+                    {slice.map((b) => (
+                      <tr key={b.id} className="border-t">
+                        <td className="px-3 py-2">
+                          {new Date(b.scheduled_at).toLocaleString()}
+                        </td>
+                        <td className="px-3 py-2">{b.status}</td>
+                        <td className="px-3 py-2">{b.booking_number || "—"}</td>
+                        <td className="px-3 py-2">{b.source}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </PaginatedList>
         </section>
       )}
 
@@ -772,92 +813,109 @@ export function SalonCustomerAppDashboard(props: {
             </Button>
           </div>
 
-          <div className="rounded-lg border overflow-x-auto">
-            <div className="border-b px-4 py-3">
+          <div className="rounded-lg border p-3 space-y-2">
+            <div>
               <h3 className="font-semibold">Product listing</h3>
               <p className="text-xs text-muted-foreground">
                 {appProducts.length} product{appProducts.length === 1 ? "" : "s"} in the app
                 catalog
               </p>
             </div>
-            <table className="w-full text-sm">
-              <thead className="bg-muted/40 text-left">
-                <tr>
-                  <th className="px-3 py-2 font-medium">Image</th>
-                  <th className="px-3 py-2 font-medium">Product</th>
-                  <th className="px-3 py-2 font-medium">Price</th>
-                  <th className="px-3 py-2 font-medium">Status</th>
-                  <th className="px-3 py-2 font-medium">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {appProducts.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="px-3 py-8 text-center text-muted-foreground">
-                      No app products yet. Add one above.
-                    </td>
-                  </tr>
-                ) : (
-                  appProducts.map((p) => (
-                    <tr key={p.id} className="border-t">
-                      <td className="px-3 py-2">
-                        {p.image_url ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={p.image_url}
-                            alt=""
-                            className="size-12 rounded-md object-cover border"
-                          />
-                        ) : (
-                          <div className="size-12 rounded-md border bg-muted/40" />
-                        )}
-                      </td>
-                      <td className="px-3 py-2">
-                        <div className="font-medium">{p.title}</div>
-                        {p.description ? (
-                          <div className="text-xs text-muted-foreground line-clamp-2">
-                            {p.description}
-                          </div>
-                        ) : null}
-                      </td>
-                      <td className="px-3 py-2 tabular-nums">{p.price}</td>
-                      <td className="px-3 py-2">
-                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
-                          {p.is_active ? "Visible" : "Hidden"}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2">
-                        <div className="flex flex-wrap gap-1">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={pending}
-                            onClick={() =>
-                              run(
-                                () => salonToggleAppProduct(p.id, !p.is_active),
-                                p.is_active ? "Hidden" : "Shown"
-                              )
-                            }
-                          >
-                            {p.is_active ? "Hide" : "Show"}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={pending}
-                            onClick={() =>
-                              run(() => salonDeleteAppProduct(p.id), "Deleted")
-                            }
-                          >
-                            Delete
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+            <PaginatedList
+              items={appProducts}
+              pageSize={8}
+              empty={
+                <p className="rounded-md border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
+                  No app products yet. Add one above.
+                </p>
+              }
+              search={{
+                placeholder: "Search products…",
+                label: "Search app products",
+                getText: (p) =>
+                  `${p.title} ${p.description ?? ""} ${p.price} ${
+                    p.is_active ? "visible" : "hidden"
+                  }`,
+                emptyFiltered: (
+                  <p className="text-sm text-muted-foreground">No products match.</p>
+                ),
+              }}
+            >
+              {(slice) => (
+                <div className="overflow-x-auto rounded-md border">
+                  <table className="w-full text-sm">
+                    <thead className="bg-muted/40 text-left">
+                      <tr>
+                        <th className="px-3 py-2 font-medium">Image</th>
+                        <th className="px-3 py-2 font-medium">Product</th>
+                        <th className="px-3 py-2 font-medium">Price</th>
+                        <th className="px-3 py-2 font-medium">Status</th>
+                        <th className="px-3 py-2 font-medium">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {slice.map((p) => (
+                        <tr key={p.id} className="border-t">
+                          <td className="px-3 py-2">
+                            {p.image_url ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={p.image_url}
+                                alt=""
+                                className="size-12 rounded-md object-cover border"
+                              />
+                            ) : (
+                              <div className="size-12 rounded-md border bg-muted/40" />
+                            )}
+                          </td>
+                          <td className="px-3 py-2">
+                            <div className="font-medium">{p.title}</div>
+                            {p.description ? (
+                              <div className="text-xs text-muted-foreground line-clamp-2">
+                                {p.description}
+                              </div>
+                            ) : null}
+                          </td>
+                          <td className="px-3 py-2 tabular-nums">{p.price}</td>
+                          <td className="px-3 py-2">
+                            <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
+                              {p.is_active ? "Visible" : "Hidden"}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2">
+                            <div className="flex flex-wrap gap-1">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={pending}
+                                onClick={() =>
+                                  run(
+                                    () => salonToggleAppProduct(p.id, !p.is_active),
+                                    p.is_active ? "Hidden" : "Shown"
+                                  )
+                                }
+                              >
+                                {p.is_active ? "Hide" : "Show"}
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={pending}
+                                onClick={() =>
+                                  run(() => salonDeleteAppProduct(p.id), "Deleted")
+                                }
+                              >
+                                Delete
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </PaginatedList>
           </div>
         </section>
       )}
@@ -945,120 +1003,160 @@ export function SalonCustomerAppDashboard(props: {
             </Button>
           </div>
 
-          <div className="rounded-lg border overflow-x-auto">
-            <div className="border-b px-4 py-3">
+          <div className="rounded-lg border p-3 space-y-2">
+            <div>
               <h3 className="font-semibold">Deals listing</h3>
               <p className="text-xs text-muted-foreground">
                 {appDeals.length} deal{appDeals.length === 1 ? "" : "s"}
               </p>
             </div>
-            <table className="w-full text-sm">
-              <thead className="bg-muted/40 text-left">
-                <tr>
-                  <th className="px-3 py-2 font-medium">Image</th>
-                  <th className="px-3 py-2 font-medium">Deal</th>
-                  <th className="px-3 py-2 font-medium">Discount</th>
-                  <th className="px-3 py-2 font-medium">Status</th>
-                  <th className="px-3 py-2 font-medium">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {appDeals.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="px-3 py-8 text-center text-muted-foreground">
-                      No deals yet. Add one above.
-                    </td>
-                  </tr>
-                ) : (
-                  appDeals.map((d) => (
-                    <tr key={d.id} className="border-t">
-                      <td className="px-3 py-2">
-                        {d.image_url ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={d.image_url}
-                            alt=""
-                            className="size-12 rounded-md object-cover border"
-                          />
-                        ) : (
-                          <div className="size-12 rounded-md border bg-muted/40" />
-                        )}
-                      </td>
-                      <td className="px-3 py-2">
-                        <div className="font-medium">{d.title}</div>
-                        {d.description ? (
-                          <div className="text-xs text-muted-foreground line-clamp-2">
-                            {d.description}
-                          </div>
-                        ) : null}
-                      </td>
-                      <td className="px-3 py-2 tabular-nums">
-                        {d.discount_percent != null ? `${d.discount_percent}%` : "—"}
-                      </td>
-                      <td className="px-3 py-2">
-                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
-                          {d.is_published ? "Published" : "Draft"}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2">
-                        <div className="flex flex-wrap gap-1">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={pending}
-                            onClick={() =>
-                              run(
-                                () => salonToggleAppDeal(d.id, !d.is_published),
-                                d.is_published ? "Unpublished" : "Published"
-                              )
-                            }
-                          >
-                            {d.is_published ? "Unpublish" : "Publish"}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            disabled={pending}
-                            onClick={() =>
-                              run(() => salonDeleteAppDeal(d.id), "Deleted")
-                            }
-                          >
-                            Delete
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+            <PaginatedList
+              items={appDeals}
+              pageSize={8}
+              empty={
+                <p className="rounded-md border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
+                  No deals yet. Add one above.
+                </p>
+              }
+              search={{
+                placeholder: "Search deals…",
+                label: "Search app deals",
+                getText: (d) =>
+                  `${d.title} ${d.description ?? ""} ${d.discount_percent ?? ""} ${
+                    d.is_published ? "published" : "draft"
+                  }`,
+                emptyFiltered: (
+                  <p className="text-sm text-muted-foreground">No deals match.</p>
+                ),
+              }}
+            >
+              {(slice) => (
+                <div className="overflow-x-auto rounded-md border">
+                  <table className="w-full text-sm">
+                    <thead className="bg-muted/40 text-left">
+                      <tr>
+                        <th className="px-3 py-2 font-medium">Image</th>
+                        <th className="px-3 py-2 font-medium">Deal</th>
+                        <th className="px-3 py-2 font-medium">Discount</th>
+                        <th className="px-3 py-2 font-medium">Status</th>
+                        <th className="px-3 py-2 font-medium">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {slice.map((d) => (
+                        <tr key={d.id} className="border-t">
+                          <td className="px-3 py-2">
+                            {d.image_url ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={d.image_url}
+                                alt=""
+                                className="size-12 rounded-md object-cover border"
+                              />
+                            ) : (
+                              <div className="size-12 rounded-md border bg-muted/40" />
+                            )}
+                          </td>
+                          <td className="px-3 py-2">
+                            <div className="font-medium">{d.title}</div>
+                            {d.description ? (
+                              <div className="text-xs text-muted-foreground line-clamp-2">
+                                {d.description}
+                              </div>
+                            ) : null}
+                          </td>
+                          <td className="px-3 py-2 tabular-nums">
+                            {d.discount_percent != null
+                              ? `${d.discount_percent}%`
+                              : "—"}
+                          </td>
+                          <td className="px-3 py-2">
+                            <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
+                              {d.is_published ? "Published" : "Draft"}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2">
+                            <div className="flex flex-wrap gap-1">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={pending}
+                                onClick={() =>
+                                  run(
+                                    () => salonToggleAppDeal(d.id, !d.is_published),
+                                    d.is_published ? "Unpublished" : "Published"
+                                  )
+                                }
+                              >
+                                {d.is_published ? "Unpublish" : "Publish"}
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={pending}
+                                onClick={() =>
+                                  run(() => salonDeleteAppDeal(d.id), "Deleted")
+                                }
+                              >
+                                Delete
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </PaginatedList>
           </div>
         </section>
       )}
 
       {tab === "points" && (
-        <section className="space-y-6">
-          <div className="rounded-lg border p-4 space-y-2">
-            <h3 className="font-semibold">Points & Virtual Card</h3>
-            <p className="text-sm text-muted-foreground">
-              Same rules for the mobile app and POS. Pick a quick setup, tweak numbers, then
-              save — customers earn automatically after sales.
-            </p>
+        <section className="space-y-4">
+          <div className="rounded-lg border border-primary/20 bg-primary/[0.03] p-3 space-y-2">
+            <h3 className="text-sm font-semibold">Points & Virtual Card — simple guide</h3>
+            <ol className="list-decimal space-y-1 pl-4 text-xs text-muted-foreground">
+              <li>
+                <span className="font-medium text-foreground">Turn on rules</span> — choose how
+                customers earn and redeem (same for app + POS).
+              </li>
+              <li>
+                <span className="font-medium text-foreground">Service points</span> — optional
+                custom points per haircut / treatment.
+              </li>
+              <li>
+                <span className="font-medium text-foreground">Categories</span> — labels like
+                Birthday or Referral that show in history.
+              </li>
+              <li>
+                <span className="font-medium text-foreground">Give points</span> — manually add
+                points by customer phone when needed.
+              </li>
+              <li>
+                <span className="font-medium text-foreground">History</span> — every earn / redeem
+                / grant is listed below.
+              </li>
+            </ol>
           </div>
 
           {loyalty ? (
-            <div className="space-y-4 rounded-lg border p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <label className="flex items-center gap-2 text-sm font-medium">
-                  <input
-                    type="checkbox"
-                    checked={loyalty.enabled}
-                    onChange={(e) =>
-                      setLoyalty({ ...loyalty, enabled: e.target.checked })
-                    }
-                  />
-                  Enable points / Virtual Card (app + POS)
-                </label>
+            <div className="space-y-3 rounded-lg border p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold">1. Earn &amp; redeem rules</p>
+                  <label className="flex items-center gap-2 text-sm font-medium">
+                    <input
+                      type="checkbox"
+                      checked={loyalty.enabled}
+                      onChange={(e) =>
+                        setLoyalty({ ...loyalty, enabled: e.target.checked })
+                      }
+                    />
+                    Enable points / Virtual Card (app + POS)
+                  </label>
+                </div>
                 <Button
                   size="sm"
                   disabled={pending}
@@ -1329,13 +1427,13 @@ export function SalonCustomerAppDashboard(props: {
             </p>
           )}
 
-          <div className="space-y-4 rounded-lg border p-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h3 className="font-semibold">Points per service</h3>
-                <p className="text-sm text-muted-foreground">
-                  Set custom points for any service. Leave blank to use the generic booking
-                  points above. Also editable under{" "}
+          <div className="space-y-3 rounded-lg border p-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-sm font-semibold">2. Points per service</h3>
+                <p className="text-xs text-muted-foreground">
+                  Optional: set exact points for each service. Leave blank to use the generic
+                  booking points above. Also editable under{" "}
                   <Link href="/services" className="underline underline-offset-2">
                     Services
                   </Link>
@@ -1344,6 +1442,7 @@ export function SalonCustomerAppDashboard(props: {
               </div>
               <Button
                 size="sm"
+                className="h-8"
                 disabled={pending || services.length === 0}
                 onClick={() =>
                   run(
@@ -1361,59 +1460,76 @@ export function SalonCustomerAppDashboard(props: {
                 Save service points
               </Button>
             </div>
-            {services.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No active services yet. Add them under Services, then assign points here.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {services.map((svc) => (
-                  <div
-                    key={svc.id}
-                    className="flex flex-wrap items-center gap-3 rounded-md border bg-muted/10 px-3 py-2"
-                  >
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                      {svc.name}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <Input
-                        type="number"
-                        min={0}
-                        className="h-8 w-[110px]"
-                        value={svc.loyalty_points ?? ""}
-                        placeholder="Base"
-                        onChange={(e) => {
-                          const raw = e.target.value;
-                          const next =
-                            raw.trim() === ""
-                              ? null
-                              : Math.max(0, Math.trunc(Number(raw) || 0));
-                          setServices((prev) =>
-                            prev.map((row) =>
-                              row.id === svc.id
-                                ? { ...row, loyalty_points: next }
-                                : row
-                            )
-                          );
-                        }}
-                      />
-                      <span className="text-xs text-muted-foreground">pts</span>
+            <PaginatedList
+              items={services}
+              pageSize={8}
+              empty={
+                <p className="rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
+                  No active services yet. Add them under Services, then assign points here.
+                </p>
+              }
+              search={{
+                placeholder: "Search service…",
+                label: "Search services",
+                getText: (svc) =>
+                  `${svc.name} ${svc.loyalty_points ?? "base"}`,
+                emptyFiltered: (
+                  <p className="text-xs text-muted-foreground">No services match.</p>
+                ),
+              }}
+            >
+              {(slice) => (
+                <div className="space-y-1.5">
+                  {slice.map((svc) => (
+                    <div
+                      key={svc.id}
+                      className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/10 px-2.5 py-1.5"
+                    >
+                      <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                        {svc.name}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <Input
+                          type="number"
+                          min={0}
+                          className="h-7 w-[96px]"
+                          value={svc.loyalty_points ?? ""}
+                          placeholder="Base"
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            const next =
+                              raw.trim() === ""
+                                ? null
+                                : Math.max(0, Math.trunc(Number(raw) || 0));
+                            setServices((prev) =>
+                              prev.map((row) =>
+                                row.id === svc.id
+                                  ? { ...row, loyalty_points: next }
+                                  : row
+                              )
+                            );
+                          }}
+                        />
+                        <span className="text-[11px] text-muted-foreground">pts</span>
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
-            )}
+                  ))}
+                </div>
+              )}
+            </PaginatedList>
           </div>
 
-          <div className="space-y-4 rounded-lg border p-4">
+          <div className="space-y-3 rounded-lg border p-3">
             <div>
-              <h3 className="font-semibold">Point types (labels in history)</h3>
-              <p className="text-sm text-muted-foreground">
-                Tap a ready-made type, or create your own. Code is filled automatically from
-                the name.
+              <h3 className="text-sm font-semibold">3. Point categories (history labels)</h3>
+              <p className="text-xs text-muted-foreground">
+                Why this section exists: so every points change has a clear name (Birthday,
+                Referral, Visit…). Customers see these names in the app Rewards history.
+                Staff use them when granting points. Without categories, history only shows
+                a number with no reason.
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               {POINT_TYPE_PRESETS.map((preset) => {
                 const exists = pointTypes.some(
                   (pt) => pt.code.toLowerCase() === preset.code.toLowerCase()
@@ -1424,6 +1540,7 @@ export function SalonCustomerAppDashboard(props: {
                     type="button"
                     size="sm"
                     variant="outline"
+                    className="h-7 text-xs"
                     disabled={pending || exists}
                     onClick={() =>
                       run(async () => {
@@ -1432,14 +1549,17 @@ export function SalonCustomerAppDashboard(props: {
                       }, `${preset.name} added`)
                     }
                   >
-                    {exists ? `✓ ${preset.name}` : `+ ${preset.name}`}
+                    {exists
+                      ? `✓ ${preset.name}`
+                      : `+ ${preset.name} (${preset.defaultPoints})`}
                   </Button>
                 );
               })}
             </div>
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-              <Field label="Display name *">
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+              <Field label="Name customers see *">
                 <Input
+                  className="h-8"
                   placeholder="e.g. Referral"
                   value={pointForm.name}
                   onChange={(e) => {
@@ -1447,17 +1567,21 @@ export function SalonCustomerAppDashboard(props: {
                     setPointForm((f) => ({
                       ...f,
                       name,
-                      code: f.code && f.code !== slugifyPointCode(f.name)
-                        ? f.code
-                        : slugifyPointCode(name),
+                      code:
+                        editingPointTypeId ||
+                        (f.code && f.code !== slugifyPointCode(f.name))
+                          ? f.code
+                          : slugifyPointCode(name),
                     }));
                   }}
                 />
               </Field>
-              <Field label="Code">
+              <Field label="Short code (auto)">
                 <Input
+                  className="h-8"
                   placeholder="auto from name"
                   value={pointForm.code}
+                  disabled={Boolean(editingPointTypeId)}
                   onChange={(e) =>
                     setPointForm({
                       ...pointForm,
@@ -1466,26 +1590,40 @@ export function SalonCustomerAppDashboard(props: {
                   }
                 />
               </Field>
-              <Field label="Earn hint">
+              <Field label="Default points * — suggested amount when you grant">
                 <Input
-                  placeholder="How customers earn this"
+                  className="h-8"
+                  type="number"
+                  min={0}
+                  placeholder="50"
+                  value={pointForm.defaultPoints}
+                  onChange={(e) =>
+                    setPointForm({ ...pointForm, defaultPoints: e.target.value })
+                  }
+                />
+              </Field>
+              <Field label="Hint — short line customers read in the app">
+                <Input
+                  className="h-8"
+                  placeholder="e.g. Gift on your birthday month"
                   value={pointForm.earnHint}
                   onChange={(e) =>
                     setPointForm({ ...pointForm, earnHint: e.target.value })
                   }
                 />
               </Field>
-              <Field label="Color">
+              <Field label="Color — dot next to this name in lists">
                 <div className="flex gap-2">
                   <Input
                     type="color"
-                    className="h-9 w-14 p-1"
+                    className="h-8 w-12 p-1"
                     value={pointForm.color || "#0F766E"}
                     onChange={(e) =>
                       setPointForm({ ...pointForm, color: e.target.value })
                     }
                   />
                   <Input
+                    className="h-8"
                     value={pointForm.color}
                     onChange={(e) =>
                       setPointForm({ ...pointForm, color: e.target.value })
@@ -1494,103 +1632,184 @@ export function SalonCustomerAppDashboard(props: {
                 </div>
               </Field>
             </div>
-            <Button
-              disabled={
-                pending ||
-                !pointForm.name.trim() ||
-                !(pointForm.code.trim() || slugifyPointCode(pointForm.name))
-              }
-              onClick={() =>
-                run(async () => {
-                  const code =
-                    pointForm.code.trim() || slugifyPointCode(pointForm.name);
-                  const res = await salonCreatePointType({ ...pointForm, code });
-                  if (!res.error) {
-                    setPointForm({
-                      code: "",
-                      name: "",
-                      earnHint: "",
-                      color: "#0F766E",
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                className="h-8"
+                disabled={
+                  pending ||
+                  !pointForm.name.trim() ||
+                  !(pointForm.code.trim() || slugifyPointCode(pointForm.name))
+                }
+                onClick={() =>
+                  run(async () => {
+                    const code =
+                      pointForm.code.trim() || slugifyPointCode(pointForm.name);
+                    const defaultPoints = Math.max(
+                      0,
+                      Math.trunc(Number(pointForm.defaultPoints) || 0)
+                    );
+                    if (editingPointTypeId) {
+                      const res = await salonUpdatePointType(editingPointTypeId, {
+                        name: pointForm.name.trim(),
+                        color: pointForm.color,
+                        earn_hint: pointForm.earnHint,
+                        default_points: defaultPoints,
+                      });
+                      if (!res.error) {
+                        setEditingPointTypeId(null);
+                        setPointForm(EMPTY_POINT_FORM);
+                      }
+                      return res;
+                    }
+                    const res = await salonCreatePointType({
+                      ...pointForm,
+                      code,
+                      defaultPoints,
                     });
-                  }
-                  return res;
-                }, "Point type created")
-              }
-            >
-              Add custom type
-            </Button>
-            <div className="space-y-2">
-              {pointTypes.length === 0 ? (
-                <p className="text-sm text-muted-foreground rounded-md border border-dashed px-3 py-6 text-center">
-                  No point types yet — tap Referral, Birthday, or Visit above.
+                    if (!res.error) setPointForm(EMPTY_POINT_FORM);
+                    return res;
+                  }, editingPointTypeId ? "Category updated" : "Point type created")
+                }
+              >
+                {editingPointTypeId ? "Save changes" : "Add custom category"}
+              </Button>
+              {editingPointTypeId ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-8"
+                  disabled={pending}
+                  onClick={() => {
+                    setEditingPointTypeId(null);
+                    setPointForm(EMPTY_POINT_FORM);
+                  }}
+                >
+                  Cancel edit
+                </Button>
+              ) : null}
+            </div>
+            <PaginatedList
+              items={pointTypes}
+              pageSize={6}
+              empty={
+                <p className="rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
+                  No categories yet — tap Referral, Birthday, or Visit above.
                 </p>
-              ) : (
-                pointTypes.map((pt) => (
-                  <div
-                    key={pt.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="size-3 rounded-full"
-                        style={{ background: pt.color }}
-                      />
-                      <div>
-                        <p className="text-sm font-medium">
-                          {pt.name}{" "}
-                          <code className="text-xs text-muted-foreground">{pt.code}</code>
-                          {!pt.is_active ? (
-                            <span className="ml-2 text-xs text-amber-700">Hidden</span>
-                          ) : null}
-                        </p>
-                        <p className="text-xs text-muted-foreground">{pt.earn_hint}</p>
+              }
+              search={{
+                placeholder: "Search category…",
+                label: "Search point categories",
+                getText: (pt) =>
+                  `${pt.name} ${pt.code} ${pt.earn_hint ?? ""} ${pt.default_points ?? 0} ${pt.is_active ? "active" : "hidden"}`,
+                emptyFiltered: (
+                  <p className="text-xs text-muted-foreground">No categories match.</p>
+                ),
+              }}
+            >
+              {(slice) => (
+                <div className="space-y-1.5">
+                  {slice.map((pt) => (
+                    <div
+                      key={pt.id}
+                      className={cn(
+                        "flex flex-wrap items-center justify-between gap-2 rounded-md border px-2.5 py-1.5",
+                        editingPointTypeId === pt.id && "border-primary/40 bg-primary/[0.03]"
+                      )}
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span
+                          className="size-2.5 shrink-0 rounded-full"
+                          style={{ background: pt.color }}
+                        />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium">
+                            {pt.name}{" "}
+                            <code className="text-[11px] text-muted-foreground">
+                              {pt.code}
+                            </code>
+                            <span className="ml-1.5 text-[11px] font-semibold tabular-nums text-primary">
+                              {pt.default_points ?? 0} pts
+                            </span>
+                            {!pt.is_active ? (
+                              <span className="ml-1.5 text-[11px] text-amber-700">
+                                Hidden
+                              </span>
+                            ) : null}
+                          </p>
+                          <p className="truncate text-[11px] text-muted-foreground">
+                            {pt.earn_hint || "No customer hint"}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex gap-1">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs"
+                          disabled={pending}
+                          onClick={() => {
+                            setEditingPointTypeId(pt.id);
+                            setPointForm({
+                              code: pt.code,
+                              name: pt.name,
+                              earnHint: pt.earn_hint || "",
+                              color: pt.color || "#0F766E",
+                              defaultPoints: String(pt.default_points ?? 0),
+                            });
+                          }}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs"
+                          disabled={pending}
+                          onClick={() =>
+                            run(
+                              () =>
+                                salonUpdatePointType(pt.id, {
+                                  is_active: !pt.is_active,
+                                }),
+                              pt.is_active ? "Disabled" : "Enabled"
+                            )
+                          }
+                        >
+                          {pt.is_active ? "Disable" : "Enable"}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 text-xs"
+                          disabled={pending}
+                          onClick={() =>
+                            run(() => salonDeletePointType(pt.id), "Deleted")
+                          }
+                        >
+                          Delete
+                        </Button>
                       </div>
                     </div>
-                    <div className="flex gap-1">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={pending}
-                        onClick={() =>
-                          run(
-                            () =>
-                              salonUpdatePointType(pt.id, {
-                                is_active: !pt.is_active,
-                              }),
-                            pt.is_active ? "Disabled" : "Enabled"
-                          )
-                        }
-                      >
-                        {pt.is_active ? "Disable" : "Enable"}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={pending}
-                        onClick={() =>
-                          run(() => salonDeletePointType(pt.id), "Deleted")
-                        }
-                      >
-                        Delete
-                      </Button>
-                    </div>
-                  </div>
-                ))
+                  ))}
+                </div>
               )}
-            </div>
+            </PaginatedList>
           </div>
 
-          <div className="space-y-3 rounded-lg border p-4">
+          <div className="space-y-2.5 rounded-lg border p-3">
             <div>
-              <h3 className="font-semibold">Add points to a customer</h3>
-              <p className="text-sm text-muted-foreground">
-                Manual grant for desk adjustments, promotions, or testing.
+              <h3 className="text-sm font-semibold">4. Give points to a customer</h3>
+              <p className="text-xs text-muted-foreground">
+                Enter the customer&apos;s phone (same as app login), choose how many points,
+                pick a category, then tap Grant. Use this for birthday gifts, desk fixes, or
+                testing — it writes to the ledger immediately.
               </p>
             </div>
-            <div className="flex flex-wrap gap-2 items-end">
-              <Field label="Customer phone">
+            <div className="flex flex-wrap items-end gap-2">
+              <Field label="Customer phone *">
                 <Input
-                  className="min-w-[160px]"
+                  className="h-8 min-w-[160px]"
                   placeholder="+92…"
                   value={grantForm.phone}
                   onChange={(e) =>
@@ -1598,9 +1817,9 @@ export function SalonCustomerAppDashboard(props: {
                   }
                 />
               </Field>
-              <Field label="Points">
+              <Field label="Points *">
                 <Input
-                  className="w-[100px]"
+                  className="h-8 w-[100px]"
                   type="number"
                   value={grantForm.points}
                   onChange={(e) =>
@@ -1608,26 +1827,40 @@ export function SalonCustomerAppDashboard(props: {
                   }
                 />
               </Field>
-              <Field label="Type">
+              <Field label="Category *">
                 <select
-                  className="h-9 rounded-md border bg-background px-2 text-sm min-w-[140px]"
+                  className="h-8 min-w-[160px] rounded-md border bg-background px-2 text-sm"
                   value={grantForm.pointTypeId || pointTypes[0]?.id || ""}
-                  onChange={(e) =>
-                    setGrantForm({ ...grantForm, pointTypeId: e.target.value })
-                  }
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    const pt = pointTypes.find((t) => t.id === id);
+                    setGrantForm((f) => ({
+                      ...f,
+                      pointTypeId: id,
+                      points:
+                        pt && (pt.default_points ?? 0) > 0
+                          ? String(pt.default_points)
+                          : f.points,
+                    }));
+                  }}
                 >
                   {pointTypes.length === 0 ? (
-                    <option value="">Add a type first</option>
+                    <option value="">Add a category first</option>
                   ) : (
                     pointTypes.map((pt) => (
                       <option key={pt.id} value={pt.id}>
                         {pt.name}
+                        {(pt.default_points ?? 0) > 0
+                          ? ` (${pt.default_points} pts)`
+                          : ""}
                       </option>
                     ))
                   )}
                 </select>
               </Field>
               <Button
+                size="sm"
+                className="h-8"
                 disabled={
                   pending || !grantForm.phone.trim() || pointTypes.length === 0
                 }
@@ -1646,13 +1879,17 @@ export function SalonCustomerAppDashboard(props: {
                 Grant points
               </Button>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
+              <span className="self-center text-[11px] text-muted-foreground">
+                Quick amount:
+              </span>
               {GRANT_QUICK_AMOUNTS.map((n) => (
                 <Button
                   key={n}
                   type="button"
                   size="sm"
                   variant="outline"
+                  className="h-7 text-xs"
                   onClick={() =>
                     setGrantForm((f) => ({ ...f, points: String(n) }))
                   }
@@ -1663,51 +1900,84 @@ export function SalonCustomerAppDashboard(props: {
             </div>
           </div>
 
-          <div className="space-y-2 rounded-lg border p-4">
-            <h3 className="font-semibold">Recent points history</h3>
-            <div className="overflow-x-auto rounded-md border">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/40 text-left">
-                  <tr>
-                    <th className="px-3 py-2">When</th>
-                    <th className="px-3 py-2">Phone</th>
-                    <th className="px-3 py-2">Δ</th>
-                    <th className="px-3 py-2">Type</th>
-                    <th className="px-3 py-2">Reason</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pointsHistory.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={5}
-                        className="px-3 py-6 text-center text-muted-foreground"
-                      >
-                        No ledger entries yet. Complete a sale or grant points above.
-                      </td>
-                    </tr>
-                  ) : (
-                    pointsHistory.map((h) => (
-                      <tr key={h.id} className="border-t">
-                        <td className="px-3 py-2 whitespace-nowrap">
-                          {new Date(h.created_at).toLocaleString()}
-                        </td>
-                        <td className="px-3 py-2">{h.customer_phone}</td>
-                        <td className="px-3 py-2">
-                          {h.delta_points > 0 ? "+" : ""}
-                          {h.delta_points}
-                        </td>
-                        <td className="px-3 py-2 text-xs">
-                          {pointTypes.find((t) => t.id === h.point_type_id)?.name ||
-                            "—"}
-                        </td>
-                        <td className="px-3 py-2">{h.reason}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+          <div className="space-y-2 rounded-lg border p-3">
+            <div>
+              <h3 className="text-sm font-semibold">5. All points history</h3>
+              <p className="text-xs text-muted-foreground">
+                Every earn, redeem, and manual grant. Search by phone, reason, or category.
+              </p>
             </div>
+            <PaginatedList
+              items={pointsHistory}
+              pageSize={10}
+              empty={
+                <p className="rounded-md border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
+                  No points yet. Complete a sale, redeem at POS, or grant points above.
+                </p>
+              }
+              search={{
+                placeholder: "Search phone, reason, type…",
+                label: "Search points history",
+                getText: (h) =>
+                  [
+                    h.customer_phone,
+                    h.reason,
+                    h.delta_points,
+                    h.balance_after,
+                    pointTypes.find((t) => t.id === h.point_type_id)?.name ?? "",
+                  ].join(" "),
+                emptyFiltered: (
+                  <p className="text-xs text-muted-foreground">No history matches.</p>
+                ),
+              }}
+            >
+              {(slice) => (
+                <div className="overflow-x-auto rounded-md border">
+                  <table className="w-full text-sm">
+                    <thead className="bg-muted/40 text-left text-xs">
+                      <tr>
+                        <th className="px-2.5 py-1.5">When</th>
+                        <th className="px-2.5 py-1.5">Phone</th>
+                        <th className="px-2.5 py-1.5">Change</th>
+                        <th className="px-2.5 py-1.5">Balance</th>
+                        <th className="px-2.5 py-1.5">Category</th>
+                        <th className="px-2.5 py-1.5">Reason</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {slice.map((h) => (
+                        <tr key={h.id} className="border-t">
+                          <td className="whitespace-nowrap px-2.5 py-1.5 text-xs">
+                            {new Date(h.created_at).toLocaleString()}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-xs">{h.customer_phone}</td>
+                          <td
+                            className={`px-2.5 py-1.5 text-xs font-medium tabular-nums ${
+                              h.delta_points >= 0
+                                ? "text-emerald-700 dark:text-emerald-400"
+                                : "text-rose-700 dark:text-rose-400"
+                            }`}
+                          >
+                            {h.delta_points > 0 ? "+" : ""}
+                            {h.delta_points}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-xs tabular-nums">
+                            {h.balance_after}
+                          </td>
+                          <td className="px-2.5 py-1.5 text-xs">
+                            {pointTypes.find((t) => t.id === h.point_type_id)?.name ||
+                              "—"}
+                          </td>
+                          <td className="max-w-[220px] truncate px-2.5 py-1.5 text-xs">
+                            {h.reason}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </PaginatedList>
           </div>
         </section>
       )}
@@ -1763,56 +2033,71 @@ export function SalonCustomerAppDashboard(props: {
               Publish to customer app
             </Button>
           </div>
-          <div className="space-y-2">
-            {notifications.length === 0 ? (
+          <PaginatedList
+            items={notifications}
+            pageSize={8}
+            empty={
               <p className="text-sm text-muted-foreground">No salon notifications yet.</p>
-            ) : (
-              notifications.map((n) => (
-                <div
-                  key={n.id}
-                  className="flex flex-wrap items-start justify-between gap-2 rounded-md border px-3 py-2"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium">
-                      {n.title}{" "}
-                      <span className="text-xs font-normal text-muted-foreground">
-                        · {n.kind}
-                        {n.is_published ? " · live" : " · draft"}
-                      </span>
-                    </p>
-                    <p className="text-xs text-muted-foreground whitespace-pre-wrap">
-                      {n.body}
-                    </p>
+            }
+            search={{
+              placeholder: "Search notifications…",
+              label: "Search notifications",
+              getText: (n) =>
+                `${n.title} ${n.body} ${n.kind} ${n.is_published ? "live" : "draft"}`,
+              emptyFiltered: (
+                <p className="text-sm text-muted-foreground">No notifications match.</p>
+              ),
+            }}
+          >
+            {(slice) => (
+              <div className="space-y-2">
+                {slice.map((n) => (
+                  <div
+                    key={n.id}
+                    className="flex flex-wrap items-start justify-between gap-2 rounded-md border px-3 py-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium">
+                        {n.title}{" "}
+                        <span className="text-xs font-normal text-muted-foreground">
+                          · {n.kind}
+                          {n.is_published ? " · live" : " · draft"}
+                        </span>
+                      </p>
+                      <p className="whitespace-pre-wrap text-xs text-muted-foreground">
+                        {n.body}
+                      </p>
+                    </div>
+                    <div className="flex gap-1">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={pending}
+                        onClick={() =>
+                          run(
+                            () => salonToggleNotification(n.id, !n.is_published),
+                            n.is_published ? "Unpublished" : "Published"
+                          )
+                        }
+                      >
+                        {n.is_published ? "Unpublish" : "Publish"}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={pending}
+                        onClick={() =>
+                          run(() => salonDeleteNotification(n.id), "Deleted")
+                        }
+                      >
+                        Delete
+                      </Button>
+                    </div>
                   </div>
-                  <div className="flex gap-1">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={pending}
-                      onClick={() =>
-                        run(
-                          () => salonToggleNotification(n.id, !n.is_published),
-                          n.is_published ? "Unpublished" : "Published"
-                        )
-                      }
-                    >
-                      {n.is_published ? "Unpublish" : "Publish"}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={pending}
-                      onClick={() =>
-                        run(() => salonDeleteNotification(n.id), "Deleted")
-                      }
-                    >
-                      Delete
-                    </Button>
-                  </div>
-                </div>
-              ))
+                ))}
+              </div>
             )}
-          </div>
+          </PaginatedList>
         </section>
       )}
 

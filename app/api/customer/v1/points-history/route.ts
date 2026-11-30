@@ -39,6 +39,7 @@ export async function GET(request: Request) {
       name: t.name,
       color: t.color,
       earnHint: t.earn_hint,
+      defaultPoints: t.default_points ?? 0,
     })),
     history: history.map((h) => ({
       id: h.id,

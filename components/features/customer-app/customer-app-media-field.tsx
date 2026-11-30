@@ -46,7 +46,10 @@ export function CustomerAppMediaField({
     setLocalBusy(true);
     start(async () => {
       try {
-        const res = await salonUploadCustomerAppMedia({ kind, file });
+        const fd = new FormData();
+        fd.set("kind", kind);
+        fd.set("file", file, file.name);
+        const res = await salonUploadCustomerAppMedia(fd);
         if (res.error || !res.path || !res.url) {
           toast.error(res.error || "Upload failed");
           return;
@@ -105,8 +108,8 @@ export function CustomerAppMediaField({
           disabled={disabled || busy}
           accept={
             isVideo
-              ? "video/mp4,video/webm,video/quicktime"
-              : "image/jpeg,image/png,image/webp,image/gif"
+              ? "video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
+              : "image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif"
           }
           onChange={(e) => {
             takeFile(e.target.files?.[0] ?? null);

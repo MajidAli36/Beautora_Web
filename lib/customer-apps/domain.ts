@@ -59,9 +59,14 @@ export type PointType = {
   icon: string;
   color: string;
   earn_hint: string;
+  /** Suggested grant amount for this category (desk / Give points). */
+  default_points: number;
   is_active: boolean;
   sort_order: number;
 };
+
+const POINT_TYPE_SELECT =
+  "id, customer_app_id, code, name, description, icon, color, earn_hint, default_points, is_active, sort_order";
 
 export type LeaderboardTier = {
   id: string;
@@ -396,20 +401,25 @@ export async function deleteAppDeal(id: string, customerAppId: string): Promise<
   if (error) throw new Error(error.message);
 }
 
+function normalizePointType(row: PointType): PointType {
+  return {
+    ...row,
+    default_points: Math.max(0, Math.trunc(Number(row.default_points) || 0)),
+  };
+}
+
 export async function listPointTypes(customerAppId: string, activeOnly = false) {
   const admin = caAdmin();
   let q = admin
     .from("customer_app_point_types")
-    .select(
-      "id, customer_app_id, code, name, description, icon, color, earn_hint, is_active, sort_order"
-    )
+    .select(POINT_TYPE_SELECT)
     .eq("customer_app_id", customerAppId)
     .order("sort_order")
     .order("name");
   if (activeOnly) q = q.eq("is_active", true);
   const { data, error } = await q;
   if (error) throw new Error(error.message);
-  return (data ?? []) as PointType[];
+  return ((data ?? []) as PointType[]).map(normalizePointType);
 }
 
 export async function ensureDefaultPointType(customerAppId: string): Promise<PointType> {
@@ -424,13 +434,12 @@ export async function ensureDefaultPointType(customerAppId: string): Promise<Poi
       name: "Visit points",
       description: "Default points from bookings and purchases",
       earn_hint: "Earn on completed bookings and product purchases",
+      default_points: 10,
     })
-    .select(
-      "id, customer_app_id, code, name, description, icon, color, earn_hint, is_active, sort_order"
-    )
+    .select(POINT_TYPE_SELECT)
     .single();
   if (error) throw new Error(error.message);
-  return data as PointType;
+  return normalizePointType(data as PointType);
 }
 
 export async function createPointType(input: {
@@ -441,6 +450,7 @@ export async function createPointType(input: {
   icon?: string;
   color?: string;
   earnHint?: string;
+  defaultPoints?: number;
 }): Promise<PointType> {
   const admin = caAdmin();
   const code = input.code
@@ -449,6 +459,10 @@ export async function createPointType(input: {
     .replace(/[^a-z0-9_]+/g, "_")
     .slice(0, 32);
   if (!code) throw new Error("Code is required");
+  const defaultPoints = Math.max(
+    0,
+    Math.trunc(Number(input.defaultPoints) || 0)
+  );
   const { data, error } = await admin
     .from("customer_app_point_types")
     .insert({
@@ -459,13 +473,12 @@ export async function createPointType(input: {
       icon: input.icon || "star",
       color: input.color || "#0F766E",
       earn_hint: input.earnHint?.trim() || "",
+      default_points: defaultPoints,
     })
-    .select(
-      "id, customer_app_id, code, name, description, icon, color, earn_hint, is_active, sort_order"
-    )
+    .select(POINT_TYPE_SELECT)
     .single();
   if (error) throw new Error(error.message);
-  return data as PointType;
+  return normalizePointType(data as PointType);
 }
 
 export async function updatePointType(
@@ -477,13 +490,18 @@ export async function updatePointType(
     icon: string;
     color: string;
     earn_hint: string;
+    default_points: number;
     is_active: boolean;
   }>
 ): Promise<void> {
   const admin = caAdmin();
+  const next = { ...patch };
+  if (next.default_points != null) {
+    next.default_points = Math.max(0, Math.trunc(Number(next.default_points) || 0));
+  }
   const { error } = await admin
     .from("customer_app_point_types")
-    .update(patch)
+    .update(next)
     .eq("id", id)
     .eq("customer_app_id", customerAppId);
   if (error) throw new Error(error.message);

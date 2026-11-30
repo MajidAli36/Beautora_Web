@@ -3,17 +3,64 @@ import { SalonCustomerAppDashboard } from "@/components/features/customer-app/sa
 import { getSalonCustomerAppDashboard } from "@/lib/actions/customer-apps-salon";
 import { requireOrganization } from "@/lib/auth/organization";
 import { hasMinimumRole } from "@/lib/permissions/roles";
-import { redirect } from "next/navigation";
+import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
 export default async function SalonCustomerAppPage() {
   const org = await requireOrganization();
+
+  // Do NOT redirect to /dashboard here — in customer_app workspace mode that
+  // causes an infinite redirect loop (layout bounces back to /customer-app).
   if (!hasMinimumRole(org.role, "ADMIN")) {
-    redirect("/dashboard");
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          title="Customer app"
+          description="App branding, loyalty, deals, and catalog for your mobile customers."
+        />
+        <div className="rounded-lg border border-dashed px-4 py-10 text-center space-y-3">
+          <h2 className="text-lg font-semibold">Admin access required</h2>
+          <p className="mx-auto max-w-lg text-sm text-muted-foreground">
+            Only the salon owner or admin can manage the Customer app. Switch back to
+            Salon POS, or ask an admin to open this page.
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Use the workspace switcher (top / sidebar) to open{" "}
+            <strong>Salon POS</strong>, or ask an owner/admin for access.
+          </p>
+          <Link
+            href="/settings"
+            className="inline-flex h-9 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground"
+          >
+            Open Settings
+          </Link>
+        </div>
+      </div>
+    );
   }
 
-  const data = await getSalonCustomerAppDashboard();
+  let data: Awaited<ReturnType<typeof getSalonCustomerAppDashboard>>;
+  try {
+    data = await getSalonCustomerAppDashboard();
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "Could not load Customer app";
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          title="Customer app"
+          description="App branding, loyalty, deals, and catalog for your mobile customers."
+        />
+        <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-8 text-center space-y-2">
+          <h2 className="text-lg font-semibold">Could not load this page</h2>
+          <p className="mx-auto max-w-lg text-sm text-muted-foreground">{message}</p>
+          <p className="text-xs text-muted-foreground">
+            Refresh the page, or switch to Salon POS and try again.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

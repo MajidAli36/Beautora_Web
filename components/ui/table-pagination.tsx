@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ChevronLeft, ChevronRight } from "lucide-react";
@@ -110,17 +110,17 @@ export type PaginatedListSearch<T> = {
   placeholder?: string;
   label?: string;
   /** Shown when the source list has rows but none match the query. */
-  emptyFiltered?: React.ReactNode;
+  emptyFiltered?: ReactNode;
 };
 
 type PaginatedListProps<T> = {
   items: T[];
   pageSize?: number;
   className?: string;
-  empty?: React.ReactNode;
+  empty?: ReactNode;
   /** When set, shows a search box and filters items client-side. */
   search?: PaginatedListSearch<T>;
-  children: (slice: T[]) => React.ReactNode;
+  children: (slice: T[]) => ReactNode;
 };
 
 function matchesSearch(haystack: string, term: string) {

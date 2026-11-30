@@ -30,6 +30,7 @@ import {
   saveDraftSettings,
 } from "@/lib/customer-apps/service";
 import type { CustomerAppSettings } from "@/lib/customer-apps/types";
+import type { CustomerAppNotification } from "@/lib/customer-apps/notifications";
 import type { ActionResult } from "@/types/commerce";
 import { caAdmin } from "@/lib/customer-apps/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -97,27 +98,11 @@ export async function getSalonCustomerAppDashboard() {
   } = await import("@/lib/customer-apps/domain");
 
   await Promise.all([
-    ensureDefaultPointType(app.id),
-    ensureDefaultLeaderboardTiers(app.id),
+    ensureDefaultPointType(app.id).catch(() => null),
+    ensureDefaultLeaderboardTiers(app.id).catch(() => null),
   ]);
 
-  const [
-    config,
-    loyalty,
-    leaderboard,
-    reels,
-    products,
-    visMap,
-    appCustomers,
-    appBookings,
-    appProducts,
-    appDeals,
-    pointTypes,
-    leaderboardTiers,
-    servicesRes,
-    pointsHistory,
-    notifications,
-  ] = await Promise.all([
+  const settled = await Promise.allSettled([
     getAppConfigBundle(app.id),
     getLoyaltyRules(app.id),
     getLeaderboardRules(app.id),
@@ -138,11 +123,38 @@ export async function getSalonCustomerAppDashboard() {
       .is("deleted_at", null)
       .order("name")
       .limit(200),
-    getPointsHistory({ customerAppId: app.id, limit: 40 }),
+    getPointsHistory({ customerAppId: app.id, limit: 200 }),
     import("@/lib/customer-apps/notifications").then((m) =>
       m.listNotificationsForApp(app.id).catch(() => [])
     ),
   ]);
+
+  const value = <T,>(i: number, fallback: T): T => {
+    const r = settled[i];
+    return r?.status === "fulfilled" ? (r.value as T) : fallback;
+  };
+
+  const config = value(0, null as Awaited<ReturnType<typeof getAppConfigBundle>> | null);
+  const loyalty = value(1, null as Awaited<ReturnType<typeof getLoyaltyRules>> | null);
+  const leaderboard = value(
+    2,
+    null as Awaited<ReturnType<typeof getLeaderboardRules>> | null
+  );
+  const reels = value(3, [] as Awaited<ReturnType<typeof listReelsForApp>>);
+  const products = value(4, [] as Awaited<ReturnType<typeof listOrgRetailProducts>>);
+  const visMap = value(5, new Map<string, boolean>());
+  const appCustomers = value(6, [] as Awaited<ReturnType<typeof listAppCustomers>>);
+  const appBookings = value(7, [] as Awaited<ReturnType<typeof listAppBookings>>);
+  const appProducts = value(8, [] as Awaited<ReturnType<typeof listAppProducts>>);
+  const appDeals = value(9, [] as Awaited<ReturnType<typeof listAppDeals>>);
+  const pointTypes = value(10, [] as Awaited<ReturnType<typeof listPointTypes>>);
+  const leaderboardTiers = value(
+    11,
+    [] as Awaited<ReturnType<typeof listLeaderboardTiers>>
+  );
+  const servicesRes = value(12, { data: [] as { id: string; name: string; loyalty_points: number | null }[] | null });
+  const pointsHistory = value(13, [] as Awaited<ReturnType<typeof getPointsHistory>>);
+  const notifications = value(14, [] as CustomerAppNotification[]);
 
   const productVisibility: Record<string, boolean> = {};
   for (const [id, v] of visMap) productVisibility[id] = v;
@@ -150,41 +162,61 @@ export async function getSalonCustomerAppDashboard() {
   const { resolveCustomerAppMediaUrl } = await import(
     "@/lib/storage/customer-app-media"
   );
+  const safeMedia = async (path: string | null | undefined) => {
+    if (!path) return path ?? "";
+    try {
+      // Don't let slow R2 signing block the whole Customer app page.
+      const result = await Promise.race([
+        resolveCustomerAppMediaUrl(path),
+        new Promise<string | null>((resolve) =>
+          setTimeout(() => resolve(path), 2500)
+        ),
+      ]);
+      return result ?? path;
+    } catch {
+      return path;
+    }
+  };
   const [appProductsView, appDealsView, reelsView, leaderboardTiersView] =
     await Promise.all([
       Promise.all(
         appProducts.map(async (p) => ({
           ...p,
-          image_url: (await resolveCustomerAppMediaUrl(p.image_url)) ?? p.image_url,
+          image_url: (await safeMedia(p.image_url)) || p.image_url,
         }))
       ),
       Promise.all(
         appDeals.map(async (d) => ({
           ...d,
-          image_url: (await resolveCustomerAppMediaUrl(d.image_url)) ?? d.image_url,
+          image_url: (await safeMedia(d.image_url)) || d.image_url,
         }))
       ),
       Promise.all(
         reels.map(async (r) => ({
           ...r,
-          video_url: (await resolveCustomerAppMediaUrl(r.video_url)) ?? r.video_url,
-          poster_url: (await resolveCustomerAppMediaUrl(r.poster_url)) ?? r.poster_url,
+          video_url: (await safeMedia(r.video_url)) || r.video_url,
+          poster_url: (await safeMedia(r.poster_url)) || r.poster_url,
         }))
       ),
       Promise.all(
         leaderboardTiers.map(async (t) => ({
           ...t,
           /** Browser preview; `reward_image_url` stays the stored R2 path. */
-          reward_image_preview:
-            (await resolveCustomerAppMediaUrl(t.reward_image_url)) ?? "",
+          reward_image_preview: (await safeMedia(t.reward_image_url)) || "",
         }))
       ),
     ]);
 
+  const emptyChecklist = readinessChecklist(
+    (
+      await import("@/lib/customer-apps/defaults")
+    ).defaultCustomerAppSettings({ orgName: org.organizationName || "Salon" })
+  );
+
   return {
     app,
     config,
-    checklist: readinessChecklist(config.draft),
+    checklist: config ? readinessChecklist(config.draft) : emptyChecklist,
     loyalty,
     leaderboard,
     reels: reelsView,
@@ -815,21 +847,36 @@ export async function salonLinkAppCustomer(
   }
 }
 
-/** Upload product/deal/reel media to R2; returns path to store + preview URL. */
-export async function salonUploadCustomerAppMedia(input: {
-  kind: "product" | "deal" | "reel-poster" | "reel-video" | "leaderboard-reward";
-  file: File;
-}): Promise<ActionResult & { path?: string; url?: string }> {
+/** Upload product/deal/reel media to R2; returns path to store + preview URL.
+ * Accepts FormData (`kind` + `file`) so the browser File transfers reliably. */
+export async function salonUploadCustomerAppMedia(
+  formData: FormData
+): Promise<ActionResult & { path?: string; url?: string }> {
   try {
     const { app, org } = await requireEnabledApp();
+    const kindRaw = String(formData.get("kind") || "");
+    const file = formData.get("file");
+    const kinds = [
+      "product",
+      "deal",
+      "reel-poster",
+      "reel-video",
+      "leaderboard-reward",
+    ] as const;
+    if (!kinds.includes(kindRaw as (typeof kinds)[number])) {
+      return { error: "Invalid media kind." };
+    }
+    if (!(file instanceof File) || file.size <= 0) {
+      return { error: "Choose an image or video file to upload." };
+    }
     const { uploadCustomerAppMediaFile } = await import(
       "@/lib/storage/customer-app-media"
     );
     const res = await uploadCustomerAppMediaFile({
       organizationId: org.organizationId,
       customerAppId: app.id,
-      kind: input.kind,
-      file: input.file,
+      kind: kindRaw as (typeof kinds)[number],
+      file,
     });
     if (res.error || !res.data) return { error: res.error || "Upload failed" };
     return { success: true, path: res.data.path, url: res.data.url };
@@ -1045,6 +1092,7 @@ export async function salonCreatePointType(input: {
   icon?: string;
   color?: string;
   earnHint?: string;
+  defaultPoints?: number;
 }): Promise<ActionResult> {
   try {
     const { app, org, user } = await requireEnabledApp();
@@ -1078,6 +1126,7 @@ export async function salonUpdatePointType(
     icon?: string;
     color?: string;
     earn_hint?: string;
+    default_points?: number;
     is_active?: boolean;
   }
 ): Promise<ActionResult> {

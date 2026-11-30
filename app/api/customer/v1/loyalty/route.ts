@@ -63,6 +63,7 @@ export async function GET(request: Request) {
       icon: t.icon,
       color: t.color,
       earnHint: t.earn_hint,
+      defaultPoints: t.default_points ?? 0,
     })),
     balance: balance.balance,
     recent: balance.recent,

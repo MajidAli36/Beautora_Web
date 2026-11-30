@@ -38,6 +38,28 @@ function extFor(mime: string, kind: "image" | "video"): string | null {
   return null;
 }
 
+/** Windows / some browsers send empty File.type — infer from the filename. */
+function mimeFromFileName(name: string): string | null {
+  const ext = name.split(".").pop()?.toLowerCase() || "";
+  const map: Record<string, string> = {
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    png: "image/png",
+    webp: "image/webp",
+    gif: "image/gif",
+    mp4: "video/mp4",
+    webm: "video/webm",
+    mov: "video/quicktime",
+  };
+  return map[ext] ?? null;
+}
+
+function resolveMime(file: File): string {
+  const raw = (file.type || "").trim().toLowerCase();
+  if (raw && raw !== "application/octet-stream") return raw;
+  return mimeFromFileName(file.name) || "application/octet-stream";
+}
+
 export function customerAppMediaKey(
   organizationId: string,
   customerAppId: string,
@@ -87,14 +109,17 @@ export async function uploadCustomerAppMediaFile(input: {
     return { error: storageNotConfiguredError("Customer app media") };
   }
 
-  const mime = input.file.type || "application/octet-stream";
+  const mime = resolveMime(input.file);
   const isVideo = input.kind === "reel-video";
   if (isVideo) {
     if (!VIDEO_TYPES.has(mime)) {
       return { error: "Videos must be MP4, WebM, or MOV." };
     }
   } else if (!IMAGE_TYPES.has(mime)) {
-    return { error: "Images must be JPEG, PNG, WebP, or GIF." };
+    return {
+      error:
+        "Images must be JPEG, PNG, WebP, or GIF. (If your file is valid, rename it with .jpg / .png / .webp.)",
+    };
   }
 
   const size = input.file.size;

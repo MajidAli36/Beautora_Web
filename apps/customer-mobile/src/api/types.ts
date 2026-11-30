@@ -139,6 +139,8 @@ export type PointTypeRow = {
   description?: string;
   color: string;
   earnHint: string;
+  /** Suggested points for this category (from salon admin). */
+  defaultPoints?: number;
 };
 
 export type PointsHistoryRow = {
