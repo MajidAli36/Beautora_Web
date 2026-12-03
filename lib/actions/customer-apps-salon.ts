@@ -868,9 +868,15 @@ export async function salonUploadCustomerAppMedia(
     if (!kinds.includes(kindRaw as (typeof kinds)[number])) {
       return { error: "Invalid media kind." };
     }
-    if (!(file instanceof File) || file.size <= 0) {
+    if (!(file instanceof Blob) || file.size <= 0) {
       return { error: "Choose an image or video file to upload." };
     }
+    // Always normalize to File so Windows empty MIME + missing name still infer from filename.
+    const namedFile = new File(
+      [file],
+      file instanceof File && file.name.trim() ? file.name : "upload.bin",
+      { type: file.type || "application/octet-stream" }
+    );
     const { uploadCustomerAppMediaFile } = await import(
       "@/lib/storage/customer-app-media"
     );
@@ -878,7 +884,7 @@ export async function salonUploadCustomerAppMedia(
       organizationId: org.organizationId,
       customerAppId: app.id,
       kind: kindRaw as (typeof kinds)[number],
-      file,
+      file: namedFile,
     });
     if (res.error || !res.data) return { error: res.error || "Upload failed" };
     return { success: true, path: res.data.path, url: res.data.url };
@@ -900,6 +906,7 @@ export async function salonCreateAppProduct(input: {
     const { normalizeStoredCustomerAppMedia } = await import(
       "@/lib/storage/customer-app-media"
     );
+    const imageUrl = normalizeStoredCustomerAppMedia(input.imageUrl) || undefined;
     const product = await createAppProduct({
       customerAppId: app.id,
       organizationId: org.organizationId,
@@ -907,23 +914,37 @@ export async function salonCreateAppProduct(input: {
       description: input.description,
       price: input.price,
       posProductId: input.posProductId,
-      imageUrl: normalizeStoredCustomerAppMedia(input.imageUrl) || undefined,
+      imageUrl,
     });
-    await pushLiveCatalogUpdate({
-      appId: app.id,
-      appSlug: app.slug,
-      appStatus: app.status,
-      organizationId: org.organizationId,
-      actorUserId: user.id,
-      features: ["product_catalog"],
-      notification: {
-        title: "New product in the app",
-        body: `${product.title} is now in the shop${
-          product.price > 0 ? ` · ${product.price}` : ""
-        }. Open Shop to browse.`,
-        kind: "promo",
-      },
-    });
+    // Notify/catalog sync must never roll back a successful product insert
+    // (was surfacing as a "crash" after image + save on products only).
+    try {
+      await pushLiveCatalogUpdate({
+        appId: app.id,
+        appSlug: app.slug,
+        appStatus: app.status,
+        organizationId: org.organizationId,
+        actorUserId: user.id,
+        features: ["product_catalog"],
+        notification: {
+          title: "New product in the app",
+          body: `${product.title} is now in the shop${
+            product.price > 0 ? ` · ${product.price}` : ""
+          }. Open Shop to browse.`,
+          kind: "promo",
+        },
+      });
+    } catch (notifyErr) {
+      console.error("[salonCreateAppProduct] pushLiveCatalogUpdate", notifyErr);
+      try {
+        const { invalidateCustomerAppPublishedCache } = await import(
+          "@/lib/customer-apps/service"
+        );
+        invalidateCustomerAppPublishedCache(app.slug);
+      } catch {
+        /* ignore */
+      }
+    }
     revalidatePath("/customer-app");
     return { success: true };
   } catch (e) {
@@ -1058,19 +1079,31 @@ export async function salonCreateAppDeal(input: {
           : deal.discount_amount != null
             ? ` · save ${deal.discount_amount}`
             : "";
-      await pushLiveCatalogUpdate({
-        appId: app.id,
-        appSlug: app.slug,
-        appStatus: app.status,
-        organizationId: org.organizationId,
-        actorUserId: user.id,
-        features: ["deals"],
-        notification: {
-          title: "New deal available",
-          body: `${deal.title}${discount}. Open Shop to claim it.`,
-          kind: "promo",
-        },
-      });
+      try {
+        await pushLiveCatalogUpdate({
+          appId: app.id,
+          appSlug: app.slug,
+          appStatus: app.status,
+          organizationId: org.organizationId,
+          actorUserId: user.id,
+          features: ["deals"],
+          notification: {
+            title: "New deal available",
+            body: `${deal.title}${discount}. Open Shop to claim it.`,
+            kind: "promo",
+          },
+        });
+      } catch (notifyErr) {
+        console.error("[salonCreateAppDeal] pushLiveCatalogUpdate", notifyErr);
+        try {
+          const { invalidateCustomerAppPublishedCache } = await import(
+            "@/lib/customer-apps/service"
+          );
+          invalidateCustomerAppPublishedCache(app.slug);
+        } catch {
+          /* ignore */
+        }
+      }
     } else {
       const { invalidateCustomerAppPublishedCache } = await import(
         "@/lib/customer-apps/service"

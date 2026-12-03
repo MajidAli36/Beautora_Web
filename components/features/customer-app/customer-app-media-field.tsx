@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ImagePlus, Loader2, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { salonUploadCustomerAppMedia } from "@/lib/actions/customer-apps-salon";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
@@ -35,24 +34,31 @@ export function CustomerAppMediaField({
   disabled?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [pending, start] = useTransition();
-  const [localBusy, setLocalBusy] = useState(false);
+  const onBusyChangeRef = useRef(onBusyChange);
+  const onChangeRef = useRef(onChange);
+  const uploadGenRef = useRef(0);
+  const [busy, setBusy] = useState(false);
   const [optimisticPreview, setOptimisticPreview] = useState("");
   const objectUrlRef = useRef<string | null>(null);
-  const busy = pending || localBusy;
   const isVideo = kind === "reel-video";
   const shownPreview = optimisticPreview || previewUrl;
 
   useEffect(() => {
-    onBusyChange?.(busy);
-  }, [busy, onBusyChange]);
-
-  useEffect(() => {
-    return () => onBusyChange?.(false);
+    onBusyChangeRef.current = onBusyChange;
   }, [onBusyChange]);
 
   useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]);
+
+  useEffect(() => {
+    onBusyChangeRef.current?.(busy);
+  }, [busy]);
+
+  useEffect(() => {
     return () => {
+      uploadGenRef.current += 1; // invalidate in-flight handlers
+      onBusyChangeRef.current?.(false);
       if (objectUrlRef.current) {
         URL.revokeObjectURL(objectUrlRef.current);
         objectUrlRef.current = null;
@@ -69,43 +75,72 @@ export function CustomerAppMediaField({
   }
 
   function clear() {
+    if (busy) return;
+    uploadGenRef.current += 1;
     clearOptimistic();
-    onChange({ path: "", previewUrl: "" });
+    onChangeRef.current({ path: "", previewUrl: "" });
   }
 
-  function takeFile(file: File | null) {
-    if (!file) return;
+  async function takeFile(file: File | null) {
+    if (!file || disabled) return;
 
-    // Instant local preview so Save isn't pressed against a blank tile.
+    const gen = ++uploadGenRef.current;
+
     clearOptimistic();
     const localUrl = URL.createObjectURL(file);
     objectUrlRef.current = localUrl;
     setOptimisticPreview(localUrl);
+    setBusy(true);
 
-    setLocalBusy(true);
-    start(async () => {
+    try {
+      const fd = new FormData();
+      fd.set("kind", kind);
+      // Keep original filename — Windows often sends empty MIME; server infers from extension.
+      fd.set("file", file, file.name || `upload-${kind}.jpg`);
+
+      const response = await fetch("/api/customer-app/media", {
+        method: "POST",
+        body: fd,
+        credentials: "same-origin",
+      });
+
+      if (gen !== uploadGenRef.current) return;
+
+      let payload: { error?: string; path?: string; url?: string } = {};
       try {
-        const fd = new FormData();
-        fd.set("kind", kind);
-        fd.set("file", file, file.name);
-        const res = await salonUploadCustomerAppMedia(fd);
-        if (res.error || !res.path || !res.url) {
-          toast.error(res.error || "Upload failed");
-          clearOptimistic();
-          return;
-        }
-        // Persist the storage key (path), not the temporary signed preview URL.
-        onChange({ path: res.path, previewUrl: res.url });
-        clearOptimistic();
-        toast.success("Uploaded");
-      } finally {
-        setLocalBusy(false);
+        payload = (await response.json()) as typeof payload;
+      } catch {
+        payload = {};
       }
-    });
+
+      if (!response.ok || payload.error || !payload.path || !payload.url) {
+        toast.error(
+          payload.error ||
+            (response.status === 401
+              ? "Session expired — sign in again."
+              : response.status === 413
+                ? "Image is too large (max 5 MB)."
+                : "Upload failed")
+        );
+        clearOptimistic();
+        return;
+      }
+
+      // Always write through the latest parent setter (avoids stale closures).
+      onChangeRef.current({ path: payload.path, previewUrl: payload.url });
+      clearOptimistic();
+      toast.success("Uploaded");
+    } catch (err) {
+      if (gen !== uploadGenRef.current) return;
+      toast.error(err instanceof Error ? err.message : "Upload failed");
+      clearOptimistic();
+    } finally {
+      if (gen === uploadGenRef.current) setBusy(false);
+    }
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2" data-media-kind={kind}>
       <label className="text-xs text-muted-foreground">{label}</label>
       <div
         className={cn(
@@ -154,7 +189,7 @@ export function CustomerAppMediaField({
               : "image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif"
           }
           onChange={(e) => {
-            takeFile(e.target.files?.[0] ?? null);
+            void takeFile(e.target.files?.[0] ?? null);
             e.target.value = "";
           }}
         />

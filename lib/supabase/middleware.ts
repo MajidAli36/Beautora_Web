@@ -139,8 +139,9 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  // Refresh session cookies for server actions, then skip route redirects.
-  if (isServerAction) {
+  // Refresh session cookies for server actions / API uploads, then skip page redirects.
+  // Large product-image POSTs hit /api/* — must not run workspace landing redirects.
+  if (isServerAction || pathname.startsWith("/api/")) {
     return supabaseResponse;
   }
 

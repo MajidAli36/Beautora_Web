@@ -316,6 +316,10 @@ export function SalonCustomerAppDashboard(props: {
   const [custForm, setCustForm] = useState({ firstName: "", lastName: "", phone: "", email: "" });
   const [prodForm, setProdForm] = useState(EMPTY_PROD_FORM);
   const [dealForm, setDealForm] = useState(EMPTY_DEAL_FORM);
+  const prodFormLatest = useRef(prodForm);
+  const dealFormLatest = useRef(dealForm);
+  prodFormLatest.current = prodForm;
+  dealFormLatest.current = dealForm;
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [editingDealId, setEditingDealId] = useState<string | null>(null);
   const productFormRef = useRef<HTMLDivElement>(null);
@@ -850,7 +854,8 @@ export function SalonCustomerAppDashboard(props: {
                 label="Product image"
                 valuePath={prodForm.imagePath}
                 previewUrl={prodForm.imagePreview}
-                disabled={busy}
+                // Use pending only — never disable mid-upload via mediaBusy (that remounts/disables the control).
+                disabled={pending}
                 onBusyChange={setMediaBusy}
                 onChange={({ path, previewUrl }) =>
                   setProdForm((f) => ({
@@ -865,14 +870,18 @@ export function SalonCustomerAppDashboard(props: {
                   <Input
                     placeholder="e.g. Argan hair oil"
                     value={prodForm.title}
-                    onChange={(e) => setProdForm({ ...prodForm, title: e.target.value })}
+                    onChange={(e) =>
+                      setProdForm((f) => ({ ...f, title: e.target.value }))
+                    }
                   />
                 </Field>
                 <Field label="Price">
                   <Input
                     type="number"
                     value={prodForm.price}
-                    onChange={(e) => setProdForm({ ...prodForm, price: e.target.value })}
+                    onChange={(e) =>
+                      setProdForm((f) => ({ ...f, price: e.target.value }))
+                    }
                   />
                 </Field>
                 <div className="sm:col-span-2">
@@ -881,7 +890,10 @@ export function SalonCustomerAppDashboard(props: {
                       placeholder="Short description"
                       value={prodForm.description}
                       onChange={(e) =>
-                        setProdForm({ ...prodForm, description: e.target.value })
+                        setProdForm((f) => ({
+                          ...f,
+                          description: e.target.value,
+                        }))
                       }
                     />
                   </Field>
@@ -890,18 +902,20 @@ export function SalonCustomerAppDashboard(props: {
             </div>
             <div className="flex flex-wrap gap-2">
               <Button
+                type="button"
                 disabled={busy || !prodForm.title.trim()}
                 onClick={() =>
                   run(
                     async () => {
-                      const imageUrl = prodForm.imagePath.trim() || null;
+                      const latest = prodFormLatest.current;
+                      const imageUrl = latest.imagePath.trim() || null;
                       if (editingProductId) {
                         const res = await salonUpdateAppProduct(
                           editingProductId,
                           {
-                            title: prodForm.title,
-                            description: prodForm.description,
-                            price: Number(prodForm.price) || 0,
+                            title: latest.title,
+                            description: latest.description,
+                            price: Number(latest.price) || 0,
                             imageUrl,
                           }
                         );
@@ -912,16 +926,16 @@ export function SalonCustomerAppDashboard(props: {
                         return res;
                       }
                       const res = await salonCreateAppProduct({
-                        title: prodForm.title,
-                        description: prodForm.description,
-                        price: Number(prodForm.price) || 0,
+                        title: latest.title,
+                        description: latest.description,
+                        price: Number(latest.price) || 0,
                         imageUrl: imageUrl || undefined,
                       });
                       if (!res.error) setProdForm(EMPTY_PROD_FORM);
                       return res;
                     },
                     editingProductId ? "Product updated" : "App product added",
-                    editingProductId ? "Saving product…" : "Saving product…"
+                    "Saving product…"
                   )
                 }
               >
@@ -1099,7 +1113,7 @@ export function SalonCustomerAppDashboard(props: {
                 label="Deal image"
                 valuePath={dealForm.imagePath}
                 previewUrl={dealForm.imagePreview}
-                disabled={busy}
+                disabled={pending}
                 onBusyChange={setMediaBusy}
                 onChange={({ path, previewUrl }) =>
                   setDealForm((f) => ({
@@ -1114,7 +1128,9 @@ export function SalonCustomerAppDashboard(props: {
                   <Input
                     placeholder="e.g. Weekend glow offer"
                     value={dealForm.title}
-                    onChange={(e) => setDealForm({ ...dealForm, title: e.target.value })}
+                    onChange={(e) =>
+                      setDealForm((f) => ({ ...f, title: e.target.value }))
+                    }
                   />
                 </Field>
                 <Field label="Discount %">
@@ -1122,7 +1138,10 @@ export function SalonCustomerAppDashboard(props: {
                     type="number"
                     value={dealForm.discountPercent}
                     onChange={(e) =>
-                      setDealForm({ ...dealForm, discountPercent: e.target.value })
+                      setDealForm((f) => ({
+                        ...f,
+                        discountPercent: e.target.value,
+                      }))
                     }
                   />
                 </Field>
@@ -1132,7 +1151,10 @@ export function SalonCustomerAppDashboard(props: {
                       placeholder="Short description"
                       value={dealForm.description}
                       onChange={(e) =>
-                        setDealForm({ ...dealForm, description: e.target.value })
+                        setDealForm((f) => ({
+                          ...f,
+                          description: e.target.value,
+                        }))
                       }
                     />
                   </Field>
@@ -1141,19 +1163,21 @@ export function SalonCustomerAppDashboard(props: {
             </div>
             <div className="flex flex-wrap gap-2">
               <Button
+                type="button"
                 disabled={busy || !dealForm.title.trim()}
                 onClick={() =>
                   run(
                     async () => {
+                      const latest = dealFormLatest.current;
                       const discountPercent =
-                        dealForm.discountPercent.trim() === ""
+                        latest.discountPercent.trim() === ""
                           ? null
-                          : Number(dealForm.discountPercent);
-                      const imageUrl = dealForm.imagePath.trim() || null;
+                          : Number(latest.discountPercent);
+                      const imageUrl = latest.imagePath.trim() || null;
                       if (editingDealId) {
                         const res = await salonUpdateAppDeal(editingDealId, {
-                          title: dealForm.title,
-                          description: dealForm.description,
+                          title: latest.title,
+                          description: latest.description,
                           discountPercent: Number.isFinite(
                             discountPercent as number
                           )
@@ -1168,8 +1192,8 @@ export function SalonCustomerAppDashboard(props: {
                         return res;
                       }
                       const res = await salonCreateAppDeal({
-                        title: dealForm.title,
-                        description: dealForm.description,
+                        title: latest.title,
+                        description: latest.description,
                         discountPercent: Number.isFinite(
                           discountPercent as number
                         )
@@ -2569,7 +2593,7 @@ export function SalonCustomerAppDashboard(props: {
                       label="Reward image"
                       valuePath={tier.reward_image_url || ""}
                       previewUrl={tier.reward_image_preview || ""}
-                      disabled={busy}
+                      disabled={pending}
                       onBusyChange={setMediaBusy}
                       onChange={({ path, previewUrl }) =>
                         patchTier(rank, {
@@ -2719,7 +2743,7 @@ export function SalonCustomerAppDashboard(props: {
                       label="Replace video"
                       valuePath={editReelForm.videoPath}
                       previewUrl={editReelForm.videoPreview}
-                      disabled={busy}
+                      disabled={pending}
                       onBusyChange={setMediaBusy}
                       onChange={({ path, previewUrl }) =>
                         setEditReelForm((f) => ({
@@ -2734,7 +2758,7 @@ export function SalonCustomerAppDashboard(props: {
                       label="Poster image (listing thumbnail)"
                       valuePath={editReelForm.posterPath}
                       previewUrl={editReelForm.posterPreview}
-                      disabled={busy}
+                      disabled={pending}
                       onBusyChange={setMediaBusy}
                       onChange={({ path, previewUrl }) =>
                         setEditReelForm((f) => ({
@@ -2842,7 +2866,7 @@ export function SalonCustomerAppDashboard(props: {
                   label="Video *"
                   valuePath={reelForm.videoPath}
                   previewUrl={reelForm.videoPreview}
-                  disabled={busy}
+                  disabled={pending}
                   onBusyChange={setMediaBusy}
                   onChange={({ path, previewUrl }) =>
                     setReelForm((f) => ({
@@ -2857,7 +2881,7 @@ export function SalonCustomerAppDashboard(props: {
                   label="Poster image (shown in listing)"
                   valuePath={reelForm.posterPath}
                   previewUrl={reelForm.posterPreview}
-                  disabled={busy}
+                  disabled={pending}
                   onBusyChange={setMediaBusy}
                   onChange={({ path, previewUrl }) =>
                     setReelForm((f) => ({
