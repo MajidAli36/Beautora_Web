@@ -5,13 +5,12 @@ import { ImagePlus, Loader2, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-
-type MediaKind =
-  | "product"
-  | "deal"
-  | "reel-poster"
-  | "reel-video"
-  | "leaderboard-reward";
+import {
+  customerAppMediaHint,
+  customerAppMediaSizeError,
+  isCustomerAppVideoKind,
+  type CustomerAppMediaKind,
+} from "@/lib/storage/customer-app-media-limits";
 
 export function CustomerAppMediaField({
   kind,
@@ -22,7 +21,7 @@ export function CustomerAppMediaField({
   onBusyChange,
   disabled,
 }: {
-  kind: MediaKind;
+  kind: CustomerAppMediaKind;
   label: string;
   /** R2 path (or legacy URL) stored in DB */
   valuePath: string;
@@ -40,8 +39,9 @@ export function CustomerAppMediaField({
   const [busy, setBusy] = useState(false);
   const [optimisticPreview, setOptimisticPreview] = useState("");
   const objectUrlRef = useRef<string | null>(null);
-  const isVideo = kind === "reel-video";
+  const isVideo = isCustomerAppVideoKind(kind);
   const shownPreview = optimisticPreview || previewUrl;
+  const sizeHint = customerAppMediaHint(kind);
 
   useEffect(() => {
     onBusyChangeRef.current = onBusyChange;
@@ -84,6 +84,13 @@ export function CustomerAppMediaField({
   async function takeFile(file: File | null) {
     if (!file || disabled) return;
 
+    // Same ceilings as the API: images 5 MB · reel video 100 MB.
+    const tooBig = customerAppMediaSizeError(kind, file.size);
+    if (tooBig) {
+      toast.error(tooBig);
+      return;
+    }
+
     const gen = ++uploadGenRef.current;
 
     clearOptimistic();
@@ -119,7 +126,7 @@ export function CustomerAppMediaField({
             (response.status === 401
               ? "Session expired — sign in again."
               : response.status === 413
-                ? "Image is too large (max 5 MB)."
+                ? "Upload was blocked by the server body limit. Restart the app after the latest config change."
                 : "Upload failed")
         );
         clearOptimistic();
@@ -223,9 +230,11 @@ export function CustomerAppMediaField({
           </Button>
         ) : null}
       </div>
+      <p className="text-[11px] text-muted-foreground">{sizeHint}</p>
       {busy ? (
         <p className="text-[11px] text-muted-foreground">
-          Wait for the upload to finish before saving.
+          Wait for the upload to finish before saving
+          {isVideo ? " (large videos can take a minute)." : "."}
         </p>
       ) : null}
     </div>

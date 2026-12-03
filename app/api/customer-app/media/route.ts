@@ -70,9 +70,13 @@ export async function POST(request: Request) {
     let formData: FormData;
     try {
       formData = await request.formData();
-    } catch {
+    } catch (parseErr) {
+      console.error("[customer-app/media] formData parse failed", parseErr);
       return NextResponse.json(
-        { error: "Could not read upload body. Try a smaller JPEG/PNG (max 5 MB)." },
+        {
+          error:
+            "Could not read the upload. Try JPEG/PNG/WebP again (avoid HEIC). If it keeps failing, restart the app server.",
+        },
         { status: 400 }
       );
     }

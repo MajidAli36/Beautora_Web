@@ -28,9 +28,11 @@ const nextConfig: NextConfig = {
   experimental: {
     /** Tree-shake icon/chart barrels so pages don't pull the full packages. */
     optimizePackageImports: ["lucide-react", "recharts", "date-fns"],
+    // Middleware/proxy body clone limit (headroom for 100 MB reel videos + multipart).
+    proxyClientMaxBodySize: "110mb",
     serverActions: {
-      // Customer-app media uploads (images ≤5MB, reel videos ≤80MB) travel as FormData.
-      bodySizeLimit: "100mb",
+      // Images ≤5MB; reel videos ≤100MB (FormData overhead needs spare capacity).
+      bodySizeLimit: "110mb",
     },
   },
   images: {

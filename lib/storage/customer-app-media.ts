@@ -9,20 +9,24 @@ import {
   R2_ROOT,
   storageNotConfiguredError,
 } from "@/lib/storage/r2";
+import {
+  customerAppMediaSizeError,
+  isCustomerAppVideoKind,
+  type CustomerAppMediaKind,
+  MAX_CUSTOMER_APP_IMAGE_BYTES,
+  MAX_CUSTOMER_APP_VIDEO_BYTES,
+} from "@/lib/storage/customer-app-media-limits";
+
+export type { CustomerAppMediaKind };
+export {
+  MAX_CUSTOMER_APP_IMAGE_BYTES,
+  MAX_CUSTOMER_APP_VIDEO_BYTES,
+} from "@/lib/storage/customer-app-media-limits";
 
 const SIGNED_URL_SECONDS = 60 * 60 * 24 * 7; // 7 days
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const MAX_VIDEO_BYTES = 80 * 1024 * 1024;
 
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime"]);
-
-export type CustomerAppMediaKind =
-  | "product"
-  | "deal"
-  | "reel-poster"
-  | "reel-video"
-  | "leaderboard-reward";
 
 function extFor(mime: string, kind: "image" | "video"): string | null {
   if (kind === "image") {
@@ -110,7 +114,7 @@ export async function uploadCustomerAppMediaFile(input: {
   }
 
   const mime = resolveMime(input.file);
-  const isVideo = input.kind === "reel-video";
+  const isVideo = isCustomerAppVideoKind(input.kind);
   if (isVideo) {
     if (!VIDEO_TYPES.has(mime)) {
       return { error: "Videos must be MP4, WebM, or MOV." };
@@ -124,12 +128,8 @@ export async function uploadCustomerAppMediaFile(input: {
 
   const size = input.file.size;
   if (size <= 0) return { error: "Empty file." };
-  if (isVideo && size > MAX_VIDEO_BYTES) {
-    return { error: "Video must be 80 MB or smaller." };
-  }
-  if (!isVideo && size > MAX_IMAGE_BYTES) {
-    return { error: "Image must be 5 MB or smaller." };
-  }
+  const sizeError = customerAppMediaSizeError(input.kind, size);
+  if (sizeError) return { error: sizeError };
 
   const ext = extFor(mime, isVideo ? "video" : "image");
   if (!ext) return { error: "Unsupported file type." };

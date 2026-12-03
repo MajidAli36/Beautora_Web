@@ -6,6 +6,11 @@ import {
 import { updateSession } from "@/lib/supabase/middleware";
 
 export async function middleware(request: NextRequest) {
+  // Belt-and-suspenders with matcher exclude — never buffer multipart media bodies.
+  if (request.nextUrl.pathname === "/api/customer-app/media") {
+    return NextResponse.next();
+  }
+
   // Expo web (e.g. :8081) → Next API (:3000) needs CORS + OPTIONS preflight.
   if (request.nextUrl.pathname.startsWith("/api/customer")) {
     if (request.method === "OPTIONS") {
@@ -20,6 +25,12 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    /*
+     * Skip static assets AND customer-app media uploads.
+     * Middleware buffers request bodies (proxyClientMaxBodySize); buffering
+     * multipart image uploads was corrupting ~2MB files and surfacing a false
+     * "image must be 5 MB or smaller" error after formData() failed.
+     */
+    "/((?!_next/static|_next/image|favicon.ico|api/customer-app/media|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };
