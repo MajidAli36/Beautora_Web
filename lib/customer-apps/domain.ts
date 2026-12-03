@@ -67,6 +67,8 @@ export type PointType = {
 
 const POINT_TYPE_SELECT =
   "id, customer_app_id, code, name, description, icon, color, earn_hint, default_points, is_active, sort_order";
+const POINT_TYPE_SELECT_LEGACY =
+  "id, customer_app_id, code, name, description, icon, color, earn_hint, is_active, sort_order";
 
 export type LeaderboardTier = {
   id: string;
@@ -410,36 +412,63 @@ function normalizePointType(row: PointType): PointType {
 
 export async function listPointTypes(customerAppId: string, activeOnly = false) {
   const admin = caAdmin();
-  let q = admin
-    .from("customer_app_point_types")
-    .select(POINT_TYPE_SELECT)
-    .eq("customer_app_id", customerAppId)
-    .order("sort_order")
-    .order("name");
-  if (activeOnly) q = q.eq("is_active", true);
-  const { data, error } = await q;
-  if (error) throw new Error(error.message);
-  return ((data ?? []) as PointType[]).map(normalizePointType);
+  const fetchRows = async (select: string) => {
+    let q = admin
+      .from("customer_app_point_types")
+      .select(select)
+      .eq("customer_app_id", customerAppId)
+      .order("sort_order")
+      .order("name");
+    if (activeOnly) q = q.eq("is_active", true);
+    return q;
+  };
+
+  const primary = await fetchRows(POINT_TYPE_SELECT);
+  if (!primary.error) {
+    return ((primary.data ?? []) as unknown as PointType[]).map(normalizePointType);
+  }
+  // Older DBs without default_points — still load categories so /customer-app never blanks.
+  if (/default_points/i.test(primary.error.message)) {
+    const legacy = await fetchRows(POINT_TYPE_SELECT_LEGACY);
+    if (legacy.error) throw new Error(legacy.error.message);
+    return ((legacy.data ?? []) as unknown as PointType[]).map((row) =>
+      normalizePointType({ ...row, default_points: 0 })
+    );
+  }
+  throw new Error(primary.error.message);
 }
 
 export async function ensureDefaultPointType(customerAppId: string): Promise<PointType> {
   const existing = await listPointTypes(customerAppId);
   if (existing.length) return existing[0];
   const admin = caAdmin();
-  const { data, error } = await admin
+  const baseRow = {
+    customer_app_id: customerAppId,
+    code: "visit",
+    name: "Visit points",
+    description: "Default points from bookings and purchases",
+    earn_hint: "Earn on completed bookings and product purchases",
+  };
+  let inserted = await admin
     .from("customer_app_point_types")
-    .insert({
-      customer_app_id: customerAppId,
-      code: "visit",
-      name: "Visit points",
-      description: "Default points from bookings and purchases",
-      earn_hint: "Earn on completed bookings and product purchases",
-      default_points: 10,
-    })
+    .insert({ ...baseRow, default_points: 10 })
     .select(POINT_TYPE_SELECT)
     .single();
-  if (error) throw new Error(error.message);
-  return normalizePointType(data as PointType);
+  if (inserted.error && /default_points/i.test(inserted.error.message)) {
+    inserted = await admin
+      .from("customer_app_point_types")
+      .insert(baseRow)
+      .select(POINT_TYPE_SELECT_LEGACY)
+      .single();
+  }
+  if (inserted.error) throw new Error(inserted.error.message);
+  return normalizePointType({
+    ...(inserted.data as PointType),
+    default_points:
+      (inserted.data as PointType)?.default_points != null
+        ? Number((inserted.data as PointType).default_points)
+        : 10,
+  });
 }
 
 export async function createPointType(input: {
@@ -463,22 +492,35 @@ export async function createPointType(input: {
     0,
     Math.trunc(Number(input.defaultPoints) || 0)
   );
-  const { data, error } = await admin
+  const row = {
+    customer_app_id: input.customerAppId,
+    code,
+    name: input.name.trim(),
+    description: input.description?.trim() || "",
+    icon: input.icon || "star",
+    color: input.color || "#0F766E",
+    earn_hint: input.earnHint?.trim() || "",
+  };
+  let created = await admin
     .from("customer_app_point_types")
-    .insert({
-      customer_app_id: input.customerAppId,
-      code,
-      name: input.name.trim(),
-      description: input.description?.trim() || "",
-      icon: input.icon || "star",
-      color: input.color || "#0F766E",
-      earn_hint: input.earnHint?.trim() || "",
-      default_points: defaultPoints,
-    })
+    .insert({ ...row, default_points: defaultPoints })
     .select(POINT_TYPE_SELECT)
     .single();
-  if (error) throw new Error(error.message);
-  return normalizePointType(data as PointType);
+  if (created.error && /default_points/i.test(created.error.message)) {
+    created = await admin
+      .from("customer_app_point_types")
+      .insert(row)
+      .select(POINT_TYPE_SELECT_LEGACY)
+      .single();
+  }
+  if (created.error) throw new Error(created.error.message);
+  return normalizePointType({
+    ...(created.data as PointType),
+    default_points:
+      (created.data as PointType)?.default_points != null
+        ? Number((created.data as PointType).default_points)
+        : defaultPoints,
+  });
 }
 
 export async function updatePointType(

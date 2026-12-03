@@ -494,6 +494,28 @@ export async function resolvePostLoginDestination(): Promise<string> {
     .eq("user_id", user.id);
 
   if ((count ?? 0) > 0) {
+    // Honor last workspace cookie, but only when that product is actually usable.
+    try {
+      const { cookies } = await import("next/headers");
+      const { APP_MODE_COOKIE } = await import("@/lib/marketplace/constants");
+      const mode = (await cookies()).get(APP_MODE_COOKIE)?.value;
+      if (mode === "marketplace") return "/marketplace";
+      if (mode === "customer_app") {
+        const { getActiveOrganization } = await import("@/lib/auth/organization");
+        const { hasMinimumRole } = await import("@/lib/permissions/roles");
+        const { getCustomerAppByOrg } = await import("@/lib/customer-apps/service");
+        const org = await getActiveOrganization();
+        if (org && hasMinimumRole(org.role, "ADMIN")) {
+          const app = await getCustomerAppByOrg(org.organizationId).catch(() => null);
+          if (app && app.status !== "deactivated") {
+            return "/customer-app";
+          }
+        }
+      }
+    } catch {
+      /* fall through to product-intent landing */
+    }
+
     const { landingPathForProductIntent, parseProductIntent } = await import(
       "@/lib/auth/account-types"
     );

@@ -161,6 +161,14 @@ export function extractCustomerAppMediaPath(
   if (isSalonR2Path(v)) return v;
   try {
     const u = new URL(v);
+    // Prefer query/key params some gateways attach.
+    const keyParam =
+      u.searchParams.get("key") ||
+      u.searchParams.get("path") ||
+      u.searchParams.get("object");
+    if (keyParam && isSalonR2Path(decodeURIComponent(keyParam))) {
+      return decodeURIComponent(keyParam);
+    }
     const path = decodeURIComponent(u.pathname.replace(/^\/+/, ""));
     if (isSalonR2Path(path)) return path;
     const idx = path.indexOf(`${R2_ROOT}/`);
@@ -169,10 +177,27 @@ export function extractCustomerAppMediaPath(
     const parts = path.split("/");
     const rootIdx = parts.indexOf(R2_ROOT);
     if (rootIdx >= 0) return parts.slice(rootIdx).join("/");
+    const salonIdx = parts.indexOf("salon");
+    if (salonIdx >= 0) return parts.slice(salonIdx).join("/");
   } catch {
     /* not a URL */
   }
   return null;
+}
+
+/**
+ * Value to persist in image_url / video_url columns.
+ * Prefers the R2 object key; keeps legacy absolute URLs only when no key can be recovered.
+ */
+export function normalizeStoredCustomerAppMedia(
+  value: string | null | undefined
+): string | null {
+  if (!value?.trim()) return null;
+  const v = value.trim();
+  const extracted = extractCustomerAppMediaPath(v);
+  if (extracted) return extracted;
+  if (/^https?:\/\//i.test(v) || v.startsWith("data:")) return v;
+  return v;
 }
 
 /** Best-effort delete of one stored media value from R2. */

@@ -182,13 +182,15 @@ export async function getSalonCustomerAppDashboard() {
       Promise.all(
         appProducts.map(async (p) => ({
           ...p,
-          image_url: (await safeMedia(p.image_url)) || p.image_url,
+          /** Keep `image_url` as the stored R2 path for edits. */
+          image_preview: (await safeMedia(p.image_url)) || "",
         }))
       ),
       Promise.all(
         appDeals.map(async (d) => ({
           ...d,
-          image_url: (await safeMedia(d.image_url)) || d.image_url,
+          /** Keep `image_url` as the stored R2 path for edits. */
+          image_preview: (await safeMedia(d.image_url)) || "",
         }))
       ),
       Promise.all(
@@ -895,10 +897,17 @@ export async function salonCreateAppProduct(input: {
   try {
     const { app, org, user } = await requireEnabledApp();
     const { createAppProduct } = await import("@/lib/customer-apps/domain");
+    const { normalizeStoredCustomerAppMedia } = await import(
+      "@/lib/storage/customer-app-media"
+    );
     const product = await createAppProduct({
       customerAppId: app.id,
       organizationId: org.organizationId,
-      ...input,
+      title: input.title,
+      description: input.description,
+      price: input.price,
+      posProductId: input.posProductId,
+      imageUrl: normalizeStoredCustomerAppMedia(input.imageUrl) || undefined,
     });
     await pushLiveCatalogUpdate({
       appId: app.id,
@@ -930,6 +939,59 @@ export async function salonToggleAppProduct(
     const { app } = await requireEnabledApp();
     const { updateAppProduct } = await import("@/lib/customer-apps/domain");
     await updateAppProduct(productId, app.id, { is_active: isActive });
+    revalidatePath("/customer-app");
+    return { success: true };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Update failed" };
+  }
+}
+
+/** Full edit for an app catalog product (title, price, image, etc.). */
+export async function salonUpdateAppProduct(
+  productId: string,
+  input: {
+    title: string;
+    description?: string;
+    price: number;
+    imageUrl?: string | null;
+  }
+): Promise<ActionResult> {
+  try {
+    const { app } = await requireEnabledApp();
+    const { updateAppProduct, listAppProducts } = await import(
+      "@/lib/customer-apps/domain"
+    );
+    const products = await listAppProducts(app.id);
+    const existing = products.find((p) => p.id === productId);
+    if (!existing) return { error: "Product not found" };
+
+    const { normalizeStoredCustomerAppMedia, deleteCustomerAppMedia } =
+      await import("@/lib/storage/customer-app-media");
+    const nextImage =
+      input.imageUrl === undefined
+        ? existing.image_url
+        : normalizeStoredCustomerAppMedia(input.imageUrl);
+    await updateAppProduct(productId, app.id, {
+      title: input.title.trim(),
+      description: input.description?.trim() || "",
+      price: Number.isFinite(input.price) ? input.price : 0,
+      image_url: nextImage,
+    });
+
+    if (
+      existing.image_url &&
+      nextImage !== existing.image_url &&
+      input.imageUrl !== undefined
+    ) {
+      await deleteCustomerAppMedia(existing.image_url);
+    }
+
+    if (app.slug) {
+      const { invalidateCustomerAppPublishedCache } = await import(
+        "@/lib/customer-apps/service"
+      );
+      invalidateCustomerAppPublishedCache(app.slug);
+    }
     revalidatePath("/customer-app");
     return { success: true };
   } catch (e) {
@@ -980,10 +1042,14 @@ export async function salonCreateAppDeal(input: {
   try {
     const { app, org, user } = await requireEnabledApp();
     const { createAppDeal } = await import("@/lib/customer-apps/domain");
+    const { normalizeStoredCustomerAppMedia } = await import(
+      "@/lib/storage/customer-app-media"
+    );
     const deal = await createAppDeal({
       customerAppId: app.id,
       organizationId: org.organizationId,
       ...input,
+      imageUrl: normalizeStoredCustomerAppMedia(input.imageUrl) || undefined,
     });
     if (deal.is_published) {
       const discount =
@@ -1045,6 +1111,63 @@ export async function salonToggleAppDeal(
         },
       });
     } else {
+      const { invalidateCustomerAppPublishedCache } = await import(
+        "@/lib/customer-apps/service"
+      );
+      invalidateCustomerAppPublishedCache(app.slug);
+    }
+    revalidatePath("/customer-app");
+    return { success: true };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Update failed" };
+  }
+}
+
+/** Full edit for an app deal (title, discount, image, etc.). */
+export async function salonUpdateAppDeal(
+  dealId: string,
+  input: {
+    title: string;
+    description?: string;
+    discountPercent?: number | null;
+    imageUrl?: string | null;
+  }
+): Promise<ActionResult> {
+  try {
+    const { app } = await requireEnabledApp();
+    const { updateAppDeal, listAppDeals } = await import(
+      "@/lib/customer-apps/domain"
+    );
+    const deals = await listAppDeals(app.id);
+    const existing = deals.find((d) => d.id === dealId);
+    if (!existing) return { error: "Deal not found" };
+
+    const { normalizeStoredCustomerAppMedia, deleteCustomerAppMedia } =
+      await import("@/lib/storage/customer-app-media");
+    const nextImage =
+      input.imageUrl === undefined
+        ? existing.image_url
+        : normalizeStoredCustomerAppMedia(input.imageUrl);
+
+    await updateAppDeal(dealId, app.id, {
+      title: input.title.trim(),
+      description: input.description?.trim() || "",
+      discount_percent:
+        input.discountPercent == null || !Number.isFinite(input.discountPercent)
+          ? null
+          : input.discountPercent,
+      image_url: nextImage,
+    });
+
+    if (
+      existing.image_url &&
+      nextImage !== existing.image_url &&
+      input.imageUrl !== undefined
+    ) {
+      await deleteCustomerAppMedia(existing.image_url);
+    }
+
+    if (app.slug) {
       const { invalidateCustomerAppPublishedCache } = await import(
         "@/lib/customer-apps/service"
       );

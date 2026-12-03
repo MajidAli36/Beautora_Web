@@ -148,7 +148,15 @@ export function LoginForm() {
       dest !== "/partner/dashboard" &&
       dest !== "/platform"
     ) {
-      next = safeAuthRedirect(redirectParam, dest);
+      const safe = safeAuthRedirect(redirectParam, dest);
+      // Workspace roots come from resolvePostLoginDestination (cookie + access).
+      // Do not let a sticky ?redirect=/customer-app override a safer landing.
+      const workspaceRoots = new Set([
+        "/customer-app",
+        "/marketplace",
+        "/dashboard",
+      ]);
+      next = workspaceRoots.has(safe) ? dest : safe;
     }
 
     router.replace(next);

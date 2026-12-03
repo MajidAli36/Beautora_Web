@@ -81,6 +81,7 @@ export default async function AppLayout({
 
   // If cookie says customer_app but app isn't usable for this user, fall back to salon POS
   // (avoids blank / infinite redirect loops on /customer-app).
+  // Note: do not cookies().set() here — Next.js forbids cookie writes during layout render.
   const canManageCustomerApp = hasMinimumRole(org.role, "ADMIN");
   const effectiveAppMode =
     appMode === "customer_app" && (!customerAppEnabled || !canManageCustomerApp)
@@ -123,9 +124,9 @@ export default async function AppLayout({
     redirect("/billing");
   }
 
-  // Customer app mode / route — only when Super Admin enabled the app
-  if (onCustomerApp && !customerAppEnabled && !locked) {
-    redirect("/dashboard");
+  // Customer app route — only when enabled + this user can manage it
+  if (onCustomerApp && (!customerAppEnabled || !canManageCustomerApp) && !locked) {
+    redirect(workspaceLanding("saas"));
   }
 
   // Keep cookie mode and URL in sync (prevents App chrome + Salon dashboard).

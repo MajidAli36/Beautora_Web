@@ -29,7 +29,8 @@ const nextConfig: NextConfig = {
     /** Tree-shake icon/chart barrels so pages don't pull the full packages. */
     optimizePackageImports: ["lucide-react", "recharts", "date-fns"],
     serverActions: {
-      bodySizeLimit: "6mb",
+      // Customer-app media uploads (images ≤5MB, reel videos ≤80MB) travel as FormData.
+      bodySizeLimit: "100mb",
     },
   },
   images: {

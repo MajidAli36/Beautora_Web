@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { ImagePlus, Loader2, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { salonUploadCustomerAppMedia } from "@/lib/actions/customer-apps-salon";
@@ -20,6 +20,7 @@ export function CustomerAppMediaField({
   valuePath,
   previewUrl,
   onChange,
+  onBusyChange,
   disabled,
 }: {
   kind: MediaKind;
@@ -29,20 +30,58 @@ export function CustomerAppMediaField({
   /** Browser-ready preview (signed URL or blob) */
   previewUrl: string;
   onChange: (next: { path: string; previewUrl: string }) => void;
+  /** Parent can block Save while an upload is in flight. */
+  onBusyChange?: (busy: boolean) => void;
   disabled?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [pending, start] = useTransition();
   const [localBusy, setLocalBusy] = useState(false);
+  const [optimisticPreview, setOptimisticPreview] = useState("");
+  const objectUrlRef = useRef<string | null>(null);
   const busy = pending || localBusy;
   const isVideo = kind === "reel-video";
+  const shownPreview = optimisticPreview || previewUrl;
+
+  useEffect(() => {
+    onBusyChange?.(busy);
+  }, [busy, onBusyChange]);
+
+  useEffect(() => {
+    return () => onBusyChange?.(false);
+  }, [onBusyChange]);
+
+  useEffect(() => {
+    return () => {
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  function clearOptimistic() {
+    if (objectUrlRef.current) {
+      URL.revokeObjectURL(objectUrlRef.current);
+      objectUrlRef.current = null;
+    }
+    setOptimisticPreview("");
+  }
 
   function clear() {
+    clearOptimistic();
     onChange({ path: "", previewUrl: "" });
   }
 
   function takeFile(file: File | null) {
     if (!file) return;
+
+    // Instant local preview so Save isn't pressed against a blank tile.
+    clearOptimistic();
+    const localUrl = URL.createObjectURL(file);
+    objectUrlRef.current = localUrl;
+    setOptimisticPreview(localUrl);
+
     setLocalBusy(true);
     start(async () => {
       try {
@@ -52,9 +91,12 @@ export function CustomerAppMediaField({
         const res = await salonUploadCustomerAppMedia(fd);
         if (res.error || !res.path || !res.url) {
           toast.error(res.error || "Upload failed");
+          clearOptimistic();
           return;
         }
+        // Persist the storage key (path), not the temporary signed preview URL.
         onChange({ path: res.path, previewUrl: res.url });
+        clearOptimistic();
         toast.success("Uploaded");
       } finally {
         setLocalBusy(false);
@@ -71,16 +113,16 @@ export function CustomerAppMediaField({
           isVideo ? "aspect-video max-w-md" : "aspect-square max-w-[180px]"
         )}
       >
-        {previewUrl ? (
+        {shownPreview ? (
           isVideo ? (
             <video
-              src={previewUrl}
+              src={shownPreview}
               controls
               className="size-full object-contain bg-black"
             />
           ) : (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={previewUrl} alt="" className="size-full object-cover" />
+            <img src={shownPreview} alt="" className="size-full object-cover" />
           )
         ) : (
           <button
@@ -126,10 +168,14 @@ export function CustomerAppMediaField({
           disabled={disabled || busy}
           onClick={() => inputRef.current?.click()}
         >
-          <Upload className="size-3.5" />
-          {previewUrl || valuePath ? "Replace" : "Upload"}
+          {busy ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : (
+            <Upload className="size-3.5" />
+          )}
+          {busy ? "Uploading…" : previewUrl || valuePath ? "Replace" : "Upload"}
         </Button>
-        {previewUrl || valuePath ? (
+        {previewUrl || valuePath || optimisticPreview ? (
           <Button
             type="button"
             size="sm"
@@ -142,6 +188,11 @@ export function CustomerAppMediaField({
           </Button>
         ) : null}
       </div>
+      {busy ? (
+        <p className="text-[11px] text-muted-foreground">
+          Wait for the upload to finish before saving.
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -31,6 +32,8 @@ import {
   salonToggleAppProduct,
   salonToggleNotification,
   salonToggleReel,
+  salonUpdateAppDeal,
+  salonUpdateAppProduct,
   salonUpdatePointType,
   salonUpdateReel,
   salonUpsertAppCustomer,
@@ -203,6 +206,22 @@ const EMPTY_POINT_FORM = {
   defaultPoints: "50",
 };
 
+const EMPTY_PROD_FORM = {
+  title: "",
+  description: "",
+  price: "0",
+  imagePath: "",
+  imagePreview: "",
+};
+
+const EMPTY_DEAL_FORM = {
+  title: "",
+  description: "",
+  discountPercent: "10",
+  imagePath: "",
+  imagePreview: "",
+};
+
 const GRANT_QUICK_AMOUNTS = [10, 50, 100, 250, 500];
 
 function slugifyPointCode(name: string): string {
@@ -225,8 +244,8 @@ export function SalonCustomerAppDashboard(props: {
   reels: CustomerAppReel[];
   appCustomers: AppCustomer[];
   appBookings: AppBookingRow[];
-  appProducts: AppProduct[];
-  appDeals: AppDeal[];
+  appProducts: (AppProduct & { image_preview?: string })[];
+  appDeals: (AppDeal & { image_preview?: string })[];
   pointTypes: PointType[];
   leaderboardTiers: (LeaderboardTier & { reward_image_preview?: string })[];
   pointsHistory: {
@@ -266,6 +285,9 @@ export function SalonCustomerAppDashboard(props: {
   const router = useRouter();
   const currencySymbol = useCurrencySymbol();
   const [pending, start] = useTransition();
+  const [busyLabel, setBusyLabel] = useState("Saving…");
+  const [mediaBusy, setMediaBusy] = useState(false);
+  const busy = pending || mediaBusy;
   const [tab, setTab] = useState<Tab>("branding");
   const [draft, setDraft] = useState(initialDraft);
   const [loyalty, setLoyalty] = useState(initialLoyalty);
@@ -292,20 +314,41 @@ export function SalonCustomerAppDashboard(props: {
   }
 
   const [custForm, setCustForm] = useState({ firstName: "", lastName: "", phone: "", email: "" });
-  const [prodForm, setProdForm] = useState({
-    title: "",
-    description: "",
-    price: "0",
-    imagePath: "",
-    imagePreview: "",
-  });
-  const [dealForm, setDealForm] = useState({
-    title: "",
-    description: "",
-    discountPercent: "10",
-    imagePath: "",
-    imagePreview: "",
-  });
+  const [prodForm, setProdForm] = useState(EMPTY_PROD_FORM);
+  const [dealForm, setDealForm] = useState(EMPTY_DEAL_FORM);
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [editingDealId, setEditingDealId] = useState<string | null>(null);
+  const productFormRef = useRef<HTMLDivElement>(null);
+  const dealFormRef = useRef<HTMLDivElement>(null);
+
+  function beginEditProduct(p: AppProduct & { image_preview?: string }) {
+    setEditingProductId(p.id);
+    setProdForm({
+      title: p.title,
+      description: p.description || "",
+      price: String(p.price ?? 0),
+      imagePath: p.image_url || "",
+      imagePreview: p.image_preview || p.image_url || "",
+    });
+    requestAnimationFrame(() => {
+      productFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+
+  function beginEditDeal(d: AppDeal & { image_preview?: string }) {
+    setEditingDealId(d.id);
+    setDealForm({
+      title: d.title,
+      description: d.description || "",
+      discountPercent:
+        d.discount_percent != null ? String(d.discount_percent) : "",
+      imagePath: d.image_url || "",
+      imagePreview: d.image_preview || d.image_url || "",
+    });
+    requestAnimationFrame(() => {
+      dealFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
   const [pointForm, setPointForm] = useState(EMPTY_POINT_FORM);
   /** When set, the form edits this category instead of creating a new one. */
   const [editingPointTypeId, setEditingPointTypeId] = useState<string | null>(
@@ -441,15 +484,33 @@ export function SalonCustomerAppDashboard(props: {
     );
   }
 
-  function run(fn: () => Promise<{ error?: string }>, ok: string) {
+  function run(
+    fn: () => Promise<{ error?: string }>,
+    ok: string,
+    label = "Saving…"
+  ) {
+    if (mediaBusy) {
+      toast.error("Wait for the image upload to finish.");
+      return;
+    }
+    setBusyLabel(label);
     start(async () => {
-      const res = await fn();
-      if (res.error) toast.error(res.error);
-      else {
-        toast.success(ok);
-        router.refresh();
+      try {
+        const res = await fn();
+        if (res.error) toast.error(res.error);
+        else {
+          toast.success(ok);
+          router.refresh();
+        }
+      } finally {
+        setBusyLabel("Saving…");
       }
     });
+  }
+
+  function BusyIcon({ show = pending }: { show?: boolean }) {
+    if (!show) return null;
+    return <Loader2 className="size-3.5 animate-spin" aria-hidden />;
   }
 
   return (
@@ -469,16 +530,43 @@ export function SalonCustomerAppDashboard(props: {
         <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"
-            disabled={pending}
-            onClick={() => run(() => salonPublishCustomerApp(), "Published to customers")}
+            disabled={busy}
+            onClick={() =>
+              run(
+                () => salonPublishCustomerApp(),
+                "Published to customers",
+                "Publishing…"
+              )
+            }
           >
+            <BusyIcon />
             Publish live
           </Button>
-          <Button variant="ghost" render={<Link href={`/a/${app.slug}`} target="_blank" />}>
+          <Button
+            variant="ghost"
+            render={
+              <a href={`/a/${app.slug}`} target="_blank" rel="noreferrer" />
+            }
+          >
             Web preview
           </Button>
         </div>
       </div>
+
+      {busy ? (
+        <div
+          className="sticky top-0 z-20 flex items-center gap-2 rounded-lg border border-primary/20 bg-background/95 px-3 py-2 text-sm shadow-sm backdrop-blur"
+          role="status"
+          aria-live="polite"
+        >
+          <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
+          <span>
+            {mediaBusy
+              ? "Uploading media… wait before saving."
+              : busyLabel}
+          </span>
+        </div>
+      ) : null}
 
       <div className="flex flex-wrap gap-1 border-b pb-2">
         {TABS.map((t) => (
@@ -568,11 +656,16 @@ export function SalonCustomerAppDashboard(props: {
             />
           </Field>
           <Button
-            disabled={pending}
+            disabled={busy}
             onClick={() =>
-              run(() => salonSaveCustomerAppDraft(draft), "Branding draft saved")
+              run(
+                () => salonSaveCustomerAppDraft(draft),
+                "Branding draft saved",
+                "Saving branding…"
+              )
             }
           >
+            <BusyIcon />
             Save branding
           </Button>
         </section>
@@ -608,7 +701,7 @@ export function SalonCustomerAppDashboard(props: {
             />
           </div>
           <Button
-            disabled={pending || !custForm.phone.trim()}
+            disabled={busy || !custForm.phone.trim()}
             onClick={() =>
               run(async () => {
                 const res = await salonUpsertAppCustomer(custForm);
@@ -735,9 +828,17 @@ export function SalonCustomerAppDashboard(props: {
 
       {tab === "products" && (
         <section className="space-y-6">
-          <div className="space-y-4 rounded-lg border p-4">
+          <div
+            ref={productFormRef}
+            className={cn(
+              "space-y-4 rounded-lg border p-4",
+              editingProductId && "border-primary/40 bg-primary/[0.02]"
+            )}
+          >
             <div>
-              <h3 className="font-semibold">Add app product</h3>
+              <h3 className="font-semibold">
+                {editingProductId ? "Edit app product" : "Add app product"}
+              </h3>
               <p className="text-sm text-muted-foreground">
                 App catalog is separate from Marketplace and POS inventory. Upload a product
                 image with the control below.
@@ -749,7 +850,8 @@ export function SalonCustomerAppDashboard(props: {
                 label="Product image"
                 valuePath={prodForm.imagePath}
                 previewUrl={prodForm.imagePreview}
-                disabled={pending}
+                disabled={busy}
+                onBusyChange={setMediaBusy}
                 onChange={({ path, previewUrl }) =>
                   setProdForm((f) => ({
                     ...f,
@@ -786,31 +888,60 @@ export function SalonCustomerAppDashboard(props: {
                 </div>
               </div>
             </div>
-            <Button
-              disabled={pending || !prodForm.title.trim()}
-              onClick={() =>
-                run(async () => {
-                  const res = await salonCreateAppProduct({
-                    title: prodForm.title,
-                    description: prodForm.description,
-                    price: Number(prodForm.price) || 0,
-                    imageUrl: prodForm.imagePath || undefined,
-                  });
-                  if (!res.error) {
-                    setProdForm({
-                      title: "",
-                      description: "",
-                      price: "0",
-                      imagePath: "",
-                      imagePreview: "",
-                    });
-                  }
-                  return res;
-                }, "App product added")
-              }
-            >
-              Add app product
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                disabled={busy || !prodForm.title.trim()}
+                onClick={() =>
+                  run(
+                    async () => {
+                      const imageUrl = prodForm.imagePath.trim() || null;
+                      if (editingProductId) {
+                        const res = await salonUpdateAppProduct(
+                          editingProductId,
+                          {
+                            title: prodForm.title,
+                            description: prodForm.description,
+                            price: Number(prodForm.price) || 0,
+                            imageUrl,
+                          }
+                        );
+                        if (!res.error) {
+                          setEditingProductId(null);
+                          setProdForm(EMPTY_PROD_FORM);
+                        }
+                        return res;
+                      }
+                      const res = await salonCreateAppProduct({
+                        title: prodForm.title,
+                        description: prodForm.description,
+                        price: Number(prodForm.price) || 0,
+                        imageUrl: imageUrl || undefined,
+                      });
+                      if (!res.error) setProdForm(EMPTY_PROD_FORM);
+                      return res;
+                    },
+                    editingProductId ? "Product updated" : "App product added",
+                    editingProductId ? "Saving product…" : "Saving product…"
+                  )
+                }
+              >
+                <BusyIcon />
+                {editingProductId ? "Save product changes" : "Add app product"}
+              </Button>
+              {editingProductId ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => {
+                    setEditingProductId(null);
+                    setProdForm(EMPTY_PROD_FORM);
+                  }}
+                >
+                  Cancel edit
+                </Button>
+              ) : null}
+            </div>
           </div>
 
           <div className="rounded-lg border p-3 space-y-2">
@@ -818,7 +949,7 @@ export function SalonCustomerAppDashboard(props: {
               <h3 className="font-semibold">Product listing</h3>
               <p className="text-xs text-muted-foreground">
                 {appProducts.length} product{appProducts.length === 1 ? "" : "s"} in the app
-                catalog
+                catalog · tap Edit to change title, price, or image
               </p>
             </div>
             <PaginatedList
@@ -855,12 +986,18 @@ export function SalonCustomerAppDashboard(props: {
                     </thead>
                     <tbody>
                       {slice.map((p) => (
-                        <tr key={p.id} className="border-t">
+                        <tr
+                          key={p.id}
+                          className={cn(
+                            "border-t",
+                            editingProductId === p.id && "bg-primary/[0.03]"
+                          )}
+                        >
                           <td className="px-3 py-2">
-                            {p.image_url ? (
+                            {p.image_preview || p.image_url ? (
                               // eslint-disable-next-line @next/next/no-img-element
                               <img
-                                src={p.image_url}
+                                src={p.image_preview || p.image_url || ""}
                                 alt=""
                                 className="size-12 rounded-md object-cover border"
                               />
@@ -887,7 +1024,15 @@ export function SalonCustomerAppDashboard(props: {
                               <Button
                                 size="sm"
                                 variant="outline"
-                                disabled={pending}
+                                disabled={busy}
+                                onClick={() => beginEditProduct(p)}
+                              >
+                                Edit
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={busy}
                                 onClick={() =>
                                   run(
                                     () => salonToggleAppProduct(p.id, !p.is_active),
@@ -900,9 +1045,19 @@ export function SalonCustomerAppDashboard(props: {
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                disabled={pending}
+                                disabled={busy}
                                 onClick={() =>
-                                  run(() => salonDeleteAppProduct(p.id), "Deleted")
+                                  run(async () => {
+                                    const res = await salonDeleteAppProduct(p.id);
+                                    if (
+                                      !res.error &&
+                                      editingProductId === p.id
+                                    ) {
+                                      setEditingProductId(null);
+                                      setProdForm(EMPTY_PROD_FORM);
+                                    }
+                                    return res;
+                                  }, "Deleted")
                                 }
                               >
                                 Delete
@@ -922,9 +1077,17 @@ export function SalonCustomerAppDashboard(props: {
 
       {tab === "deals" && (
         <section className="space-y-6">
-          <div className="space-y-4 rounded-lg border p-4">
+          <div
+            ref={dealFormRef}
+            className={cn(
+              "space-y-4 rounded-lg border p-4",
+              editingDealId && "border-primary/40 bg-primary/[0.02]"
+            )}
+          >
             <div>
-              <h3 className="font-semibold">Add deal</h3>
+              <h3 className="font-semibold">
+                {editingDealId ? "Edit deal" : "Add deal"}
+              </h3>
               <p className="text-sm text-muted-foreground">
                 Customer-app deals only (not marketplace or POS promos). Upload a deal image
                 below.
@@ -936,7 +1099,8 @@ export function SalonCustomerAppDashboard(props: {
                 label="Deal image"
                 valuePath={dealForm.imagePath}
                 previewUrl={dealForm.imagePreview}
-                disabled={pending}
+                disabled={busy}
+                onBusyChange={setMediaBusy}
                 onChange={({ path, previewUrl }) =>
                   setDealForm((f) => ({
                     ...f,
@@ -975,39 +1139,78 @@ export function SalonCustomerAppDashboard(props: {
                 </div>
               </div>
             </div>
-            <Button
-              disabled={pending || !dealForm.title.trim()}
-              onClick={() =>
-                run(async () => {
-                  const res = await salonCreateAppDeal({
-                    title: dealForm.title,
-                    description: dealForm.description,
-                    discountPercent: Number(dealForm.discountPercent) || null,
-                    imageUrl: dealForm.imagePath || undefined,
-                    isPublished: true,
-                  });
-                  if (!res.error) {
-                    setDealForm({
-                      title: "",
-                      description: "",
-                      discountPercent: "10",
-                      imagePath: "",
-                      imagePreview: "",
-                    });
-                  }
-                  return res;
-                }, "Deal added")
-              }
-            >
-              Add deal
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                disabled={busy || !dealForm.title.trim()}
+                onClick={() =>
+                  run(
+                    async () => {
+                      const discountPercent =
+                        dealForm.discountPercent.trim() === ""
+                          ? null
+                          : Number(dealForm.discountPercent);
+                      const imageUrl = dealForm.imagePath.trim() || null;
+                      if (editingDealId) {
+                        const res = await salonUpdateAppDeal(editingDealId, {
+                          title: dealForm.title,
+                          description: dealForm.description,
+                          discountPercent: Number.isFinite(
+                            discountPercent as number
+                          )
+                            ? (discountPercent as number)
+                            : null,
+                          imageUrl,
+                        });
+                        if (!res.error) {
+                          setEditingDealId(null);
+                          setDealForm(EMPTY_DEAL_FORM);
+                        }
+                        return res;
+                      }
+                      const res = await salonCreateAppDeal({
+                        title: dealForm.title,
+                        description: dealForm.description,
+                        discountPercent: Number.isFinite(
+                          discountPercent as number
+                        )
+                          ? (discountPercent as number)
+                          : null,
+                        imageUrl: imageUrl || undefined,
+                        isPublished: true,
+                      });
+                      if (!res.error) setDealForm(EMPTY_DEAL_FORM);
+                      return res;
+                    },
+                    editingDealId ? "Deal updated" : "Deal added",
+                    "Saving deal…"
+                  )
+                }
+              >
+                <BusyIcon />
+                {editingDealId ? "Save deal changes" : "Add deal"}
+              </Button>
+              {editingDealId ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => {
+                    setEditingDealId(null);
+                    setDealForm(EMPTY_DEAL_FORM);
+                  }}
+                >
+                  Cancel edit
+                </Button>
+              ) : null}
+            </div>
           </div>
 
           <div className="rounded-lg border p-3 space-y-2">
             <div>
               <h3 className="font-semibold">Deals listing</h3>
               <p className="text-xs text-muted-foreground">
-                {appDeals.length} deal{appDeals.length === 1 ? "" : "s"}
+                {appDeals.length} deal{appDeals.length === 1 ? "" : "s"} · tap Edit to
+                change title, discount, or image
               </p>
             </div>
             <PaginatedList
@@ -1044,12 +1247,18 @@ export function SalonCustomerAppDashboard(props: {
                     </thead>
                     <tbody>
                       {slice.map((d) => (
-                        <tr key={d.id} className="border-t">
+                        <tr
+                          key={d.id}
+                          className={cn(
+                            "border-t",
+                            editingDealId === d.id && "bg-primary/[0.03]"
+                          )}
+                        >
                           <td className="px-3 py-2">
-                            {d.image_url ? (
+                            {d.image_preview || d.image_url ? (
                               // eslint-disable-next-line @next/next/no-img-element
                               <img
-                                src={d.image_url}
+                                src={d.image_preview || d.image_url || ""}
                                 alt=""
                                 className="size-12 rounded-md object-cover border"
                               />
@@ -1080,7 +1289,15 @@ export function SalonCustomerAppDashboard(props: {
                               <Button
                                 size="sm"
                                 variant="outline"
-                                disabled={pending}
+                                disabled={busy}
+                                onClick={() => beginEditDeal(d)}
+                              >
+                                Edit
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={busy}
                                 onClick={() =>
                                   run(
                                     () => salonToggleAppDeal(d.id, !d.is_published),
@@ -1093,9 +1310,16 @@ export function SalonCustomerAppDashboard(props: {
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                disabled={pending}
+                                disabled={busy}
                                 onClick={() =>
-                                  run(() => salonDeleteAppDeal(d.id), "Deleted")
+                                  run(async () => {
+                                    const res = await salonDeleteAppDeal(d.id);
+                                    if (!res.error && editingDealId === d.id) {
+                                      setEditingDealId(null);
+                                      setDealForm(EMPTY_DEAL_FORM);
+                                    }
+                                    return res;
+                                  }, "Deleted")
                                 }
                               >
                                 Delete
@@ -1159,11 +1383,16 @@ export function SalonCustomerAppDashboard(props: {
                 </div>
                 <Button
                   size="sm"
-                  disabled={pending}
+                  disabled={busy}
                   onClick={() =>
-                    run(() => salonSaveLoyaltyRules(loyalty), "Loyalty rules saved")
+                    run(
+                      () => salonSaveLoyaltyRules(loyalty),
+                      "Loyalty rules saved",
+                      "Saving points rules…"
+                    )
                   }
                 >
+                  <BusyIcon />
                   Save points rules
                 </Button>
               </div>
@@ -1177,7 +1406,7 @@ export function SalonCustomerAppDashboard(props: {
                     <button
                       key={preset.id}
                       type="button"
-                      disabled={pending || !loyalty.enabled}
+                      disabled={busy || !loyalty.enabled}
                       onClick={() => {
                         const next = {
                           ...loyalty,
@@ -1382,7 +1611,7 @@ export function SalonCustomerAppDashboard(props: {
                         <button
                           key={chip.label}
                           type="button"
-                          disabled={pending || !loyalty.enabled}
+                          disabled={busy || !loyalty.enabled}
                           className="rounded-md border px-2 py-1 text-[11px] text-muted-foreground transition hover:border-primary/40 hover:text-foreground disabled:opacity-50"
                           onClick={() => applyRedeemPair(chip.points, chip.off)}
                         >
@@ -1443,7 +1672,7 @@ export function SalonCustomerAppDashboard(props: {
               <Button
                 size="sm"
                 className="h-8"
-                disabled={pending || services.length === 0}
+                disabled={busy || services.length === 0}
                 onClick={() =>
                   run(
                     () =>
@@ -1541,7 +1770,7 @@ export function SalonCustomerAppDashboard(props: {
                     size="sm"
                     variant="outline"
                     className="h-7 text-xs"
-                    disabled={pending || exists}
+                    disabled={busy || exists}
                     onClick={() =>
                       run(async () => {
                         const res = await salonCreatePointType(preset);
@@ -1637,7 +1866,7 @@ export function SalonCustomerAppDashboard(props: {
                 size="sm"
                 className="h-8"
                 disabled={
-                  pending ||
+                  busy ||
                   !pointForm.name.trim() ||
                   !(pointForm.code.trim() || slugifyPointCode(pointForm.name))
                 }
@@ -1679,7 +1908,7 @@ export function SalonCustomerAppDashboard(props: {
                   size="sm"
                   variant="ghost"
                   className="h-8"
-                  disabled={pending}
+                  disabled={busy}
                   onClick={() => {
                     setEditingPointTypeId(null);
                     setPointForm(EMPTY_POINT_FORM);
@@ -1747,7 +1976,7 @@ export function SalonCustomerAppDashboard(props: {
                           size="sm"
                           variant="outline"
                           className="h-7 text-xs"
-                          disabled={pending}
+                          disabled={busy}
                           onClick={() => {
                             setEditingPointTypeId(pt.id);
                             setPointForm({
@@ -1765,7 +1994,7 @@ export function SalonCustomerAppDashboard(props: {
                           size="sm"
                           variant="outline"
                           className="h-7 text-xs"
-                          disabled={pending}
+                          disabled={busy}
                           onClick={() =>
                             run(
                               () =>
@@ -1782,7 +2011,7 @@ export function SalonCustomerAppDashboard(props: {
                           size="sm"
                           variant="ghost"
                           className="h-7 text-xs"
-                          disabled={pending}
+                          disabled={busy}
                           onClick={() =>
                             run(() => salonDeletePointType(pt.id), "Deleted")
                           }
@@ -1862,7 +2091,7 @@ export function SalonCustomerAppDashboard(props: {
                 size="sm"
                 className="h-8"
                 disabled={
-                  pending || !grantForm.phone.trim() || pointTypes.length === 0
+                  busy || !grantForm.phone.trim() || pointTypes.length === 0
                 }
                 onClick={() =>
                   run(
@@ -2016,7 +2245,7 @@ export function SalonCustomerAppDashboard(props: {
               <option value="reminder">Reminder</option>
             </select>
             <Button
-              disabled={pending || !notifForm.title.trim() || !notifForm.body.trim()}
+              disabled={busy || !notifForm.title.trim() || !notifForm.body.trim()}
               onClick={() =>
                 run(async () => {
                   const res = await salonCreateNotification({
@@ -2072,7 +2301,7 @@ export function SalonCustomerAppDashboard(props: {
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={pending}
+                        disabled={busy}
                         onClick={() =>
                           run(
                             () => salonToggleNotification(n.id, !n.is_published),
@@ -2085,7 +2314,7 @@ export function SalonCustomerAppDashboard(props: {
                       <Button
                         size="sm"
                         variant="ghost"
-                        disabled={pending}
+                        disabled={busy}
                         onClick={() =>
                           run(() => salonDeleteNotification(n.id), "Deleted")
                         }
@@ -2129,7 +2358,7 @@ export function SalonCustomerAppDashboard(props: {
                 </label>
                 <Button
                   size="sm"
-                  disabled={pending}
+                  disabled={busy}
                   onClick={() =>
                     run(
                       () => salonSaveLeaderboardRules(leaderboard),
@@ -2311,7 +2540,7 @@ export function SalonCustomerAppDashboard(props: {
                     </p>
                     <Button
                       size="sm"
-                      disabled={pending}
+                      disabled={busy}
                       onClick={() => {
                         const t = tierEdits[rank] || tier;
                         run(
@@ -2340,7 +2569,8 @@ export function SalonCustomerAppDashboard(props: {
                       label="Reward image"
                       valuePath={tier.reward_image_url || ""}
                       previewUrl={tier.reward_image_preview || ""}
-                      disabled={pending}
+                      disabled={busy}
+                      onBusyChange={setMediaBusy}
                       onChange={({ path, previewUrl }) =>
                         patchTier(rank, {
                           reward_image_url: path || null,
@@ -2489,7 +2719,8 @@ export function SalonCustomerAppDashboard(props: {
                       label="Replace video"
                       valuePath={editReelForm.videoPath}
                       previewUrl={editReelForm.videoPreview}
-                      disabled={pending}
+                      disabled={busy}
+                      onBusyChange={setMediaBusy}
                       onChange={({ path, previewUrl }) =>
                         setEditReelForm((f) => ({
                           ...f,
@@ -2503,7 +2734,8 @@ export function SalonCustomerAppDashboard(props: {
                       label="Poster image (listing thumbnail)"
                       valuePath={editReelForm.posterPath}
                       previewUrl={editReelForm.posterPreview}
-                      disabled={pending}
+                      disabled={busy}
+                      onBusyChange={setMediaBusy}
                       onChange={({ path, previewUrl }) =>
                         setEditReelForm((f) => ({
                           ...f,
@@ -2546,28 +2778,33 @@ export function SalonCustomerAppDashboard(props: {
                   </label>
                   <div className="flex flex-wrap gap-2">
                     <Button
-                      disabled={pending || !editReelForm.videoPath.trim()}
+                      disabled={busy || !editReelForm.videoPath.trim()}
                       onClick={() =>
-                        run(async () => {
-                          const res = await salonUpdateReel({
-                            reelId: editingReelId,
-                            title: editReelForm.title,
-                            caption: editReelForm.caption,
-                            videoUrl: editReelForm.videoPath,
-                            posterUrl: editReelForm.posterPath || null,
-                            isPublished: editReelForm.isPublished,
-                          });
-                          if (!res.error) closeReelEditor();
-                          return res;
-                        }, "Reel updated")
+                        run(
+                          async () => {
+                            const res = await salonUpdateReel({
+                              reelId: editingReelId,
+                              title: editReelForm.title,
+                              caption: editReelForm.caption,
+                              videoUrl: editReelForm.videoPath,
+                              posterUrl: editReelForm.posterPath || null,
+                              isPublished: editReelForm.isPublished,
+                            });
+                            if (!res.error) closeReelEditor();
+                            return res;
+                          },
+                          "Reel updated",
+                          "Saving reel…"
+                        )
                       }
                     >
+                      <BusyIcon />
                       Save changes
                     </Button>
                     <Button
                       type="button"
                       variant="outline"
-                      disabled={pending}
+                      disabled={busy}
                       onClick={closeReelEditor}
                     >
                       Cancel
@@ -2575,7 +2812,7 @@ export function SalonCustomerAppDashboard(props: {
                     <Button
                       type="button"
                       variant="ghost"
-                      disabled={pending}
+                      disabled={busy}
                       onClick={() =>
                         run(async () => {
                           const res = await salonDeleteReel(editingReelId);
@@ -2605,7 +2842,8 @@ export function SalonCustomerAppDashboard(props: {
                   label="Video *"
                   valuePath={reelForm.videoPath}
                   previewUrl={reelForm.videoPreview}
-                  disabled={pending}
+                  disabled={busy}
+                  onBusyChange={setMediaBusy}
                   onChange={({ path, previewUrl }) =>
                     setReelForm((f) => ({
                       ...f,
@@ -2619,7 +2857,8 @@ export function SalonCustomerAppDashboard(props: {
                   label="Poster image (shown in listing)"
                   valuePath={reelForm.posterPath}
                   previewUrl={reelForm.posterPreview}
-                  disabled={pending}
+                  disabled={busy}
+                  onBusyChange={setMediaBusy}
                   onChange={({ path, previewUrl }) =>
                     setReelForm((f) => ({
                       ...f,
@@ -2644,20 +2883,25 @@ export function SalonCustomerAppDashboard(props: {
                 </Field>
               </div>
               <Button
-                disabled={pending || !reelForm.videoPath.trim()}
+                disabled={busy || !reelForm.videoPath.trim()}
                 onClick={() =>
-                  run(async () => {
-                    const res = await salonAddReel({
-                      title: reelForm.title,
-                      caption: reelForm.caption,
-                      videoUrl: reelForm.videoPath,
-                      posterUrl: reelForm.posterPath || undefined,
-                    });
-                    if (!res.error) resetReelForm();
-                    return res;
-                  }, "Reel added")
+                  run(
+                    async () => {
+                      const res = await salonAddReel({
+                        title: reelForm.title,
+                        caption: reelForm.caption,
+                        videoUrl: reelForm.videoPath,
+                        posterUrl: reelForm.posterPath || undefined,
+                      });
+                      if (!res.error) resetReelForm();
+                      return res;
+                    },
+                    "Reel added",
+                    "Saving reel…"
+                  )
                 }
               >
+                <BusyIcon />
                 Add reel
               </Button>
             </div>
@@ -2728,7 +2972,7 @@ export function SalonCustomerAppDashboard(props: {
                           <Button
                             size="sm"
                             variant="outline"
-                            disabled={pending}
+                            disabled={busy}
                             onClick={() => openReelEditor(r.id)}
                           >
                             Edit
@@ -2736,7 +2980,7 @@ export function SalonCustomerAppDashboard(props: {
                           <Button
                             size="sm"
                             variant="outline"
-                            disabled={pending}
+                            disabled={busy}
                             onClick={() =>
                               run(
                                 () => salonToggleReel(r.id, !r.is_published),
@@ -2749,7 +2993,7 @@ export function SalonCustomerAppDashboard(props: {
                           <Button
                             size="sm"
                             variant="ghost"
-                            disabled={pending}
+                            disabled={busy}
                             onClick={() =>
                               run(async () => {
                                 const res = await salonDeleteReel(r.id);
