@@ -21,8 +21,14 @@ import {
   type CustomerAppBundle,
   fetchLoyalty,
   fetchBookingsByPhone,
+  fetchPendingReviewPrompt,
 } from "../api/client";
-import type { BookingRow, PointsHistoryRow, PointTypeRow } from "../api/types";
+import type {
+  BookingRow,
+  PointsHistoryRow,
+  PointTypeRow,
+  ReviewPromptRow,
+} from "../api/types";
 import { DEFAULT_BRAND, HAIR_AND_CARE_STORE } from "../brand/defaults";
 import {
   clearProfile,
@@ -92,6 +98,9 @@ type AppContextValue = {
   selectedStore: SelectedStore | null;
   loyalty: LoyaltyState;
   bookings: BookingRow[];
+  reviewPrompt: ReviewPromptRow | null;
+  clearReviewPrompt: () => void;
+  refreshReviewPrompt: () => Promise<void>;
   refresh: (phoneOverride?: string) => Promise<void>;
   updateProfile: (patch: Partial<CustomerProfile>) => Promise<void>;
   refreshPersonal: (phoneOverride?: string) => Promise<void>;
@@ -152,7 +161,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [bookings, setBookings] = useState<BookingRow[]>([]);
   const [selectedStore, setSelectedStore] = useState<SelectedStore | null>(null);
   const [flash, setFlash] = useState<AppFlash | null>(null);
+  const [reviewPrompt, setReviewPrompt] = useState<ReviewPromptRow | null>(null);
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearReviewPrompt = useCallback(() => setReviewPrompt(null), []);
+
+  const refreshReviewPrompt = useCallback(async () => {
+    if (!sessionToken) {
+      setReviewPrompt(null);
+      return;
+    }
+    try {
+      const res = await fetchPendingReviewPrompt(sessionToken);
+      setReviewPrompt(res.prompt);
+    } catch {
+      /* migration may be pending */
+    }
+  }, [sessionToken]);
 
   const clearFlash = useCallback(() => {
     if (flashTimer.current) {
@@ -426,10 +451,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         applyLoyalty(loy);
         setBookings(books.bookings ?? []);
       }
+      if (sessionToken) {
+        const res = await fetchPendingReviewPrompt(sessionToken).catch(() => null);
+        if (res) setReviewPrompt(res.prompt);
+      }
     } catch {
       /* keep last good bundle on background sync failure */
     }
-  }, [applyLoyalty, profile.phone]);
+  }, [applyLoyalty, profile.phone, sessionToken]);
 
   const silentRefreshRef = useRef(silentRefresh);
   silentRefreshRef.current = silentRefresh;
@@ -600,13 +629,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const theme = useMemo(
-    () =>
-      buildThemeFromPreset(
-        preferences.themeId,
-        bundle?.config.settings.branding.primaryColor || DEFAULT_BRAND.primaryColor,
-        bundle?.config.settings.branding.accentColor || DEFAULT_BRAND.accentColor
-      ),
-    [bundle, preferences.themeId]
+    () => buildThemeFromPreset(preferences.themeId || "salon"),
+    [preferences.themeId]
   );
 
   const needsOnboarding =
@@ -634,6 +658,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     needsPinUnlock,
   ]);
 
+  /** Keep post-POS review popup in sync for logged-in customers. */
+  useEffect(() => {
+    if (!ready || needsOnboarding || needsPinUnlock || !sessionToken) {
+      setReviewPrompt(null);
+      return;
+    }
+    void refreshReviewPrompt();
+    const id = setInterval(() => void refreshReviewPrompt(), 30_000);
+    return () => clearInterval(id);
+  }, [
+    ready,
+    needsOnboarding,
+    needsPinUnlock,
+    sessionToken,
+    refreshReviewPrompt,
+  ]);
+
   const value: AppContextValue = {
     ready,
     syncing,
@@ -653,6 +694,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     selectedStore,
     loyalty,
     bookings,
+    reviewPrompt,
+    clearReviewPrompt,
+    refreshReviewPrompt,
     refresh,
     updateProfile,
     refreshPersonal,

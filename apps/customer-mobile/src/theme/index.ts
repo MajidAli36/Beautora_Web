@@ -1,16 +1,17 @@
+/** Fallback before prefs load — same as Salon classic. */
 export const fallbackColors = {
-  primary: "#0F766E",
-  accent: "#0EA5E9",
-  bg: "#F4F6F8",
-  bgSoft: "#E8EEF2",
-  card: "#FFFFFF",
-  text: "#0F172A",
-  muted: "#64748B",
-  border: "#E2E8F0",
+  primary: "#4A0A12",
+  accent: "#D4AF37",
+  bg: "#F8F4EE",
+  bgSoft: "#F0E6DA",
+  card: "#FFFCF8",
+  text: "#2A0A0E",
+  muted: "#8B6B5C",
+  border: "#E2D4C4",
   danger: "#B91C1C",
   success: "#15803D",
   warning: "#B45309",
-  overlay: "rgba(15, 23, 42, 0.5)",
+  overlay: "rgba(61, 21, 28, 0.45)",
 };
 
 export const space = {
@@ -41,6 +42,8 @@ export {
   buildThemeFromPreset,
   getThemePreset,
   isDarkTheme,
+  SALON_PRIMARY,
+  SALON_ACCENT,
   type AppTheme,
   type ThemePreset,
   type ThemePresetId,

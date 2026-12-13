@@ -77,6 +77,8 @@ export async function getSalonCustomerAppDashboard() {
       leaderboardTiers: [],
       pointsHistory: [],
       notifications: [],
+      reviews: [],
+      reelComments: [],
       services: [] as {
         id: string;
         name: string;
@@ -127,6 +129,12 @@ export async function getSalonCustomerAppDashboard() {
     import("@/lib/customer-apps/notifications").then((m) =>
       m.listNotificationsForApp(app.id).catch(() => [])
     ),
+    import("@/lib/customer-apps/reviews").then((m) =>
+      m.listAppReviews(app.id, { limit: 200 }).catch(() => [])
+    ),
+    import("@/lib/customer-apps/reel-engagement").then((m) =>
+      m.listReelCommentsForApp(app.id, { limit: 200 }).catch(() => [])
+    ),
   ]);
 
   const value = <T,>(i: number, fallback: T): T => {
@@ -155,6 +163,14 @@ export async function getSalonCustomerAppDashboard() {
   const servicesRes = value(12, { data: [] as { id: string; name: string; loyalty_points: number | null }[] | null });
   const pointsHistory = value(13, [] as Awaited<ReturnType<typeof getPointsHistory>>);
   const notifications = value(14, [] as CustomerAppNotification[]);
+  const reviews = value(15, [] as Awaited<
+    ReturnType<typeof import("@/lib/customer-apps/reviews").listAppReviews>
+  >);
+  const reelComments = value(16, [] as Awaited<
+    ReturnType<
+      typeof import("@/lib/customer-apps/reel-engagement").listReelCommentsForApp
+    >
+  >);
 
   const productVisibility: Record<string, boolean> = {};
   for (const [id, v] of visMap) productVisibility[id] = v;
@@ -177,21 +193,45 @@ export async function getSalonCustomerAppDashboard() {
       return path;
     }
   };
+  const { aggregatesForTargets } = await import("@/lib/customer-apps/reviews");
+  const [productAggs, dealAggs] = await Promise.all([
+    aggregatesForTargets(
+      app.id,
+      "app_product",
+      appProducts.map((p) => p.id)
+    ).catch(() => new Map()),
+    aggregatesForTargets(
+      app.id,
+      "deal",
+      appDeals.map((d) => d.id)
+    ).catch(() => new Map()),
+  ]);
+
   const [appProductsView, appDealsView, reelsView, leaderboardTiersView] =
     await Promise.all([
       Promise.all(
-        appProducts.map(async (p) => ({
-          ...p,
-          /** Keep `image_url` as the stored R2 path for edits. */
-          image_preview: (await safeMedia(p.image_url)) || "",
-        }))
+        appProducts.map(async (p) => {
+          const agg = productAggs.get(p.id);
+          return {
+            ...p,
+            /** Keep `image_url` as the stored R2 path for edits. */
+            image_preview: (await safeMedia(p.image_url)) || "",
+            avg_rating: agg?.avg_rating ?? 0,
+            rating_count: agg?.rating_count ?? 0,
+          };
+        })
       ),
       Promise.all(
-        appDeals.map(async (d) => ({
-          ...d,
-          /** Keep `image_url` as the stored R2 path for edits. */
-          image_preview: (await safeMedia(d.image_url)) || "",
-        }))
+        appDeals.map(async (d) => {
+          const agg = dealAggs.get(d.id);
+          return {
+            ...d,
+            /** Keep `image_url` as the stored R2 path for edits. */
+            image_preview: (await safeMedia(d.image_url)) || "",
+            avg_rating: agg?.avg_rating ?? 0,
+            rating_count: agg?.rating_count ?? 0,
+          };
+        })
       ),
       Promise.all(
         reels.map(async (r) => ({
@@ -232,6 +272,8 @@ export async function getSalonCustomerAppDashboard() {
     leaderboardTiers: leaderboardTiersView,
     pointsHistory,
     notifications,
+    reviews,
+    reelComments,
     services: (servicesRes.data ?? []).map((s) => ({
       id: s.id,
       name: s.name,
@@ -314,7 +356,8 @@ async function syncFeatureOnDraftAndLive(
     | "leaderboard"
     | "product_catalog"
     | "deals"
-    | "notifications",
+    | "notifications"
+    | "reviews",
   enabled: boolean,
   appStatus: string
 ) {
@@ -351,7 +394,12 @@ async function pushLiveCatalogUpdate(input: {
   organizationId: string;
   actorUserId: string;
   features?: Array<
-    "loyalty" | "leaderboard" | "product_catalog" | "deals" | "notifications"
+    | "loyalty"
+    | "leaderboard"
+    | "product_catalog"
+    | "deals"
+    | "notifications"
+    | "reviews"
   >;
   notification?: {
     title: string;
@@ -758,6 +806,39 @@ export async function salonDeleteReel(reelId: string): Promise<ActionResult> {
       );
       invalidateCustomerAppPublishedCache(app.slug);
     }
+    revalidatePath("/customer-app");
+    return { success: true };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Delete failed" };
+  }
+}
+
+export async function salonSetReelCommentStatus(
+  commentId: string,
+  status: "published" | "hidden"
+): Promise<ActionResult> {
+  try {
+    const { app } = await requireEnabledApp();
+    const { setReelCommentStatus } = await import(
+      "@/lib/customer-apps/reel-engagement"
+    );
+    await setReelCommentStatus(commentId, app.id, status);
+    revalidatePath("/customer-app");
+    return { success: true };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Update failed" };
+  }
+}
+
+export async function salonDeleteReelComment(
+  commentId: string
+): Promise<ActionResult> {
+  try {
+    const { app } = await requireEnabledApp();
+    const { deleteReelComment } = await import(
+      "@/lib/customer-apps/reel-engagement"
+    );
+    await deleteReelComment(commentId, app.id);
     revalidatePath("/customer-app");
     return { success: true };
   } catch (e) {
@@ -1358,4 +1439,116 @@ export async function salonEnsureEngagementDefaults(): Promise<void> {
     await import("@/lib/customer-apps/domain");
   await ensureDefaultPointType(app.id);
   await ensureDefaultLeaderboardTiers(app.id);
+}
+
+export async function salonSetReviewStatus(
+  reviewId: string,
+  status: "published" | "hidden" | "pending"
+): Promise<ActionResult> {
+  try {
+    const { app } = await requireEnabledApp();
+    const { setReviewStatus } = await import("@/lib/customer-apps/reviews");
+    await setReviewStatus(reviewId, app.id, status);
+    revalidatePath("/customer-app");
+    return { success: true };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Update failed" };
+  }
+}
+
+export async function salonDeleteReview(reviewId: string): Promise<ActionResult> {
+  try {
+    const { app } = await requireEnabledApp();
+    const { deleteAppReview } = await import("@/lib/customer-apps/reviews");
+    await deleteAppReview(reviewId, app.id);
+    revalidatePath("/customer-app");
+    return { success: true };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Delete failed" };
+  }
+}
+
+/** POS / invoice screen — save a star review bound to a completed sale line. */
+export async function salonSubmitSaleReview(input: {
+  saleId: string;
+  targetType: "service" | "app_product" | "deal" | "pos_product";
+  targetId: string;
+  targetName: string;
+  rating: number;
+  comment?: string;
+}): Promise<ActionResult> {
+  try {
+    const { app, org, user } = await requireEnabledApp();
+    const { upsertSaleReview } = await import("@/lib/customer-apps/reviews");
+    const { createClient } = await import("@/lib/supabase/server");
+    const supabase = await createClient();
+    const { data: sale } = await supabase
+      .from("sales")
+      .select("id, customer_id, organization_id")
+      .eq("id", input.saleId)
+      .eq("organization_id", org.organizationId)
+      .maybeSingle();
+    if (!sale) return { error: "Sale not found" };
+
+    let reviewerName = "";
+    if (sale.customer_id) {
+      const { data: cust } = await supabase
+        .from("customers")
+        .select("first_name, last_name")
+        .eq("id", sale.customer_id)
+        .maybeSingle();
+      if (cust) {
+        reviewerName = [cust.first_name, cust.last_name].filter(Boolean).join(" ");
+      }
+    }
+
+    await upsertSaleReview({
+      customerAppId: app.id,
+      organizationId: org.organizationId,
+      saleId: input.saleId,
+      targetType: input.targetType,
+      targetId: input.targetId,
+      targetName: input.targetName,
+      rating: input.rating,
+      comment: input.comment,
+      crmCustomerId: sale.customer_id,
+      createdBy: user.id,
+      reviewerName,
+    });
+
+    // Keep reviews feature on for the live app catalog.
+    try {
+      await pushLiveCatalogUpdate({
+        appId: app.id,
+        appSlug: app.slug,
+        appStatus: app.status,
+        organizationId: org.organizationId,
+        actorUserId: user.id,
+        features: ["reviews"],
+      });
+    } catch {
+      /* soft-fail */
+    }
+
+    revalidatePath("/customer-app");
+    revalidatePath(`/sales/${input.saleId}`);
+    return { success: true };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Could not save review" };
+  }
+}
+
+export async function salonListSaleReviews(saleId: string) {
+  try {
+    const { app } = await requireEnabledApp();
+    const { listReviewsForSale } = await import("@/lib/customer-apps/reviews");
+    return { reviews: await listReviewsForSale(app.id, saleId) };
+  } catch (e) {
+    return {
+      reviews: [] as Awaited<
+        ReturnType<typeof import("@/lib/customer-apps/reviews").listReviewsForSale>
+      >,
+      error: e instanceof Error ? e.message : "Load failed",
+    };
+  }
 }

@@ -300,8 +300,86 @@ export function unregisterPushTokenWithServer(input: {
   });
 }
 
-export function fetchReels() {
-  return customerFetch<{ reels: ReelRow[] }>("/api/customer/v1/reels");
+export function fetchReels(authToken?: string | null) {
+  return customerFetch<{ reels: ReelRow[] }>("/api/customer/v1/reels", {
+    authToken,
+  });
+}
+
+export function toggleReelLikeApi(reelId: string, authToken: string) {
+  return customerFetch<{ success: boolean; liked: boolean; likeCount: number }>(
+    "/api/customer/v1/reels/like",
+    {
+      method: "POST",
+      body: JSON.stringify({ reelId }),
+      authToken,
+    }
+  );
+}
+
+export function fetchReelComments(reelId: string) {
+  return customerFetch<{ comments: import("./types").ReelCommentRow[] }>(
+    `/api/customer/v1/reels/comments?reelId=${encodeURIComponent(reelId)}`
+  );
+}
+
+export function postReelComment(
+  reelId: string,
+  body: string,
+  authToken: string
+) {
+  return customerFetch<{
+    success: boolean;
+    comment: import("./types").ReelCommentRow;
+  }>("/api/customer/v1/reels/comments", {
+    method: "POST",
+    body: JSON.stringify({ reelId, body }),
+    authToken,
+  });
+}
+
+export function fetchPendingReviewPrompt(authToken: string) {
+  return customerFetch<{ prompt: import("./types").ReviewPromptRow | null }>(
+    "/api/customer/v1/review-prompts",
+    { authToken }
+  );
+}
+
+export function respondReviewPrompt(
+  authToken: string,
+  body: {
+    promptId: string;
+    action: "dismiss" | "submit";
+    ratings?: Array<{
+      targetType: string;
+      targetId: string;
+      targetName?: string;
+      rating: number;
+      comment?: string;
+    }>;
+  }
+) {
+  return customerFetch<{ success: boolean }>("/api/customer/v1/review-prompts", {
+    method: "POST",
+    body: JSON.stringify(body),
+    authToken,
+  });
+}
+
+export function fetchTargetReviews(targetType: string, targetId: string) {
+  return customerFetch<{
+    avgRating: number;
+    ratingCount: number;
+    reviews: import("./types").PublishedReviewRow[];
+  }>(
+    `/api/customer/v1/reviews?targetType=${encodeURIComponent(targetType)}&targetId=${encodeURIComponent(targetId)}`
+  );
+}
+
+export function fetchRecentPublishedReviews() {
+  return customerFetch<{
+    reviews: import("./types").PublishedReviewRow[];
+  }>("/api/customer/v1/reviews/feed");
 }
 
 export type PublicNotification = {

@@ -14,6 +14,7 @@ import { isDeletedSaleStatus, isPostedSaleStatus, saleStatusLabel } from "@/lib/
 import { VoidSaleButton } from "@/components/features/sales/void-sale-button";
 import { RefundSaleButton } from "@/components/features/sales/refund-sale-button";
 import { PrintReceiptButton } from "@/components/features/sales/print-receipt-button";
+import { SaleReviewPanel } from "@/components/features/sales/sale-review-panel";
 import { InvoiceHistoryPanel } from "@/components/features/sales/invoice-history-panel";
 import { ReceivePaymentButton } from "@/components/features/sales/receive-payment-button";
 import { Badge } from "@/components/ui/badge";
@@ -58,10 +59,26 @@ export default async function SaleDetailPage({ params, searchParams }: SaleDetai
     id: string;
     name: string;
     item_type: string;
+    item_id: string;
     quantity: number;
     unit_price: number;
     line_total: number;
   }[];
+
+  const { getCustomerAppByOrg } = await import("@/lib/customer-apps/service");
+  const customerApp = await getCustomerAppByOrg(org.organizationId).catch(
+    () => null
+  );
+  let saleReviews: {
+    target_type: string;
+    target_id: string;
+    rating: number;
+    comment: string;
+  }[] = [];
+  if (customerApp) {
+    const { listReviewsForSale } = await import("@/lib/customer-apps/reviews");
+    saleReviews = await listReviewsForSale(customerApp.id, id).catch(() => []);
+  }
   const invoice = sale.invoice as
     | { invoice_number: string; issued_at: string }[]
     | { invoice_number: string; issued_at: string }
@@ -456,6 +473,15 @@ export default async function SaleDetailPage({ params, searchParams }: SaleDetai
               )}
             </CardContent>
           </Card>
+
+          {posted && !deleted ? (
+            <SaleReviewPanel
+              saleId={sale.id}
+              items={items}
+              existingReviews={saleReviews}
+              customerAppEnabled={Boolean(customerApp)}
+            />
+          ) : null}
 
           <div className="flex flex-wrap justify-end gap-2">
             <PrintReceiptButton saleId={sale.id} />

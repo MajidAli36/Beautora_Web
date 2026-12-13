@@ -357,9 +357,11 @@ export function LoyaltyCard({ style, compact, onOpenRewards }: LoyaltyCardProps)
   );
 }
 
+/** Off-white / cream face text — pairs with burgundy primary + light gold accent. */
 const CREAM = "#F7F0E8";
 const CREAM_SOFT = "rgba(247,240,232,0.72)";
-const GOLD = "#E8C872";
+/** Light gold — matches default theme accent (#D4AF37 family). */
+const GOLD = "#D4AF37";
 
 const styles = StyleSheet.create({
   face: {

@@ -31,7 +31,7 @@ export function PinField({
           {label}
         </Text>
         <Pressable onPress={() => setVisible((v) => !v)} hitSlop={8}>
-          <Text style={{ color: theme.primary, fontWeight: "800", fontSize: 12 }}>
+          <Text style={{ color: theme.accent, fontWeight: "800", fontSize: 12 }}>
             {visible ? "Hide" : "Show"}
           </Text>
         </Pressable>

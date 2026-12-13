@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, Text } from "react-native";
 import { router } from "expo-router";
+import { StatusBar } from "expo-status-bar";
 import { useApp } from "../src/context/AppContext";
 import { Field, Muted, PrimaryButton, Screen } from "../src/components/ui";
 import { PinField } from "../src/components/PinField";
@@ -45,6 +46,7 @@ export default function PinLoginScreen() {
 
   return (
     <Screen>
+      <StatusBar style="light" />
       <AuthBrandBanner />
       <Text style={{ fontSize: 26, fontWeight: "900", color: theme.text, letterSpacing: -0.4 }}>
         Log in

@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, type Href } from "expo-router";
 import { Linking, Pressable, Text, View } from "react-native";
 import { useApp } from "../../src/context/AppContext";
 import {
@@ -133,6 +133,11 @@ export default function MoreScreen() {
           subtitle={`${bundle.reels.length} clip(s)`}
           onPress={() => router.push("/reels")}
         />
+        <MenuRow
+          title="Reviews"
+          subtitle="Services & products rated by guests"
+          onPress={() => router.push("/reviews" as Href)}
+        />
         {(f.loyalty || f.leaderboard) && (
           <MenuRow
             title="Rewards"
@@ -140,11 +145,20 @@ export default function MoreScreen() {
             onPress={() => router.push("/(tabs)/rewards")}
           />
         )}
-        <MenuRow
-          title="Shop"
-          subtitle={`${bundle.deals.length} deals · ${bundle.products.length} products`}
-          onPress={() => router.push("/(tabs)/shop")}
-        />
+        {f.product_catalog ? (
+          <MenuRow
+            title="Products"
+            subtitle={`${bundle.products.length} listed`}
+            onPress={() => router.push("/(tabs)/products" as Href)}
+          />
+        ) : null}
+        {f.deals || bundle.deals.length > 0 ? (
+          <MenuRow
+            title="Deals"
+            subtitle={`${bundle.deals.length} offer(s)`}
+            onPress={() => router.push("/(tabs)/deals" as Href)}
+          />
+        ) : null}
         {wa ? (
           <MenuRow
             title="WhatsApp salon"

@@ -38,6 +38,7 @@ import {
 } from "@/components/features/pos/pos-virtual-card";
 import {
   awardPosLoyaltyForSale,
+  promptPosSaleReview,
   redeemPosLoyaltyByPhone,
   redeemPosLoyaltyQr,
 } from "@/lib/actions/pos-loyalty";
@@ -687,6 +688,19 @@ export function PosTerminal({
           notify.success(`Virtual Card +${earn.awardedPoints} points`);
           setLoyaltyRefreshKey((k) => k + 1);
         }
+        const reviewLines = cart
+          .filter((i) => i.itemType === "SERVICE" || i.itemType === "PRODUCT")
+          .map((i) => ({
+            itemType: i.itemType as "SERVICE" | "PRODUCT",
+            itemId: i.itemId,
+            name: i.name,
+          }));
+        void promptPosSaleReview({
+          saleId: result.saleId,
+          phone,
+          salonCustomerId: customerId || null,
+          items: reviewLines,
+        });
       }
       setCart([]);
       setPendingLoyaltyRedeem(null);

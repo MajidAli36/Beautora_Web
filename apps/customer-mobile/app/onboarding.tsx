@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
+import { StatusBar } from "expo-status-bar";
 import { useApp } from "../src/context/AppContext";
 import {
   Field,
@@ -67,22 +68,7 @@ export default function OnboardingScreen() {
     bundle?.config.settings.branding.salonDisplayName ||
     "Hair and Care Salon";
 
-  const brandPrimary = bundle?.config.settings.branding.primaryColor;
-  const brandAccent = bundle?.config.settings.branding.accentColor;
-
-  const previewPresets = useMemo(
-    () =>
-      THEME_PRESETS.map((p) =>
-        p.id === "salon"
-          ? {
-              ...p,
-              primary: brandPrimary || p.primary,
-              accent: brandAccent || p.accent,
-            }
-          : p
-      ),
-    [brandAccent, brandPrimary]
-  );
+  const previewPresets = THEME_PRESETS;
 
   function validateLocal(): string | null {
     if (!fullName.trim() || fullName.trim().length < 2) {
@@ -156,7 +142,8 @@ export default function OnboardingScreen() {
 
   if (step === "theme") {
     return (
-      <Screen>
+      <Screen safeTop>
+        <StatusBar style="dark" />
         <Text style={{ fontSize: 26, fontWeight: "900", color: theme.text, letterSpacing: -0.4 }}>
           Choose your look
         </Text>
@@ -243,6 +230,8 @@ export default function OnboardingScreen() {
 
   return (
     <Screen>
+      {/* Light icons so clock/battery stay visible on the burgundy banner */}
+      <StatusBar style="light" />
       <AuthBrandBanner />
       <Text style={{ fontSize: 26, fontWeight: "900", color: theme.text, letterSpacing: -0.4 }}>
         Create account

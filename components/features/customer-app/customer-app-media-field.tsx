@@ -126,7 +126,7 @@ export function CustomerAppMediaField({
             (response.status === 401
               ? "Session expired — sign in again."
               : response.status === 413
-                ? "Upload was blocked by the server body limit. Restart the app after the latest config change."
+                ? "Upload blocked (HTTP 413). On Contabo raise nginx client_max_body_size to 110m and reload nginx — Docker alone will not fix this."
                 : "Upload failed")
         );
         clearOptimistic();

@@ -108,6 +108,8 @@ export type ProductRow = {
   imageUrl?: string | null;
   stock_quantity: number | null;
   product_kind: string;
+  avgRating?: number;
+  ratingCount?: number;
 };
 
 export type DealRow = {
@@ -119,6 +121,8 @@ export type DealRow = {
   imageUrl: string | null;
   startsAt: string | null;
   endsAt: string | null;
+  avgRating?: number;
+  ratingCount?: number;
 };
 
 export type ReelRow = {
@@ -130,6 +134,40 @@ export type ReelRow = {
   productId: string | null;
   serviceId: string | null;
   sortOrder: number;
+  likeCount?: number;
+  commentCount?: number;
+  likedByMe?: boolean;
+};
+
+export type ReelCommentRow = {
+  id: string;
+  body: string;
+  authorName: string;
+  createdAt: string;
+};
+
+export type ReviewPromptItem = {
+  targetType: "service" | "app_product" | "deal" | "pos_product";
+  targetId: string;
+  targetName: string;
+};
+
+export type ReviewPromptRow = {
+  id: string;
+  saleId: string | null;
+  createdAt: string;
+  items: ReviewPromptItem[];
+};
+
+export type PublishedReviewRow = {
+  id: string;
+  rating: number;
+  comment: string;
+  reviewerName: string;
+  createdAt: string;
+  targetType: string;
+  targetId: string;
+  targetName: string;
 };
 
 export type PointTypeRow = {

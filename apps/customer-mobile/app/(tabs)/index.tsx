@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Link, router } from "expo-router";
+import { Link, router, type Href } from "expo-router";
 import { Image, Pressable, Text, View } from "react-native";
 import { useApp } from "../../src/context/AppContext";
 import {
@@ -80,7 +80,35 @@ export default function HomeScreen() {
             </Text>
           ) : null}
         </View>
-        <View style={{ flexDirection: "row", gap: 8 }}>
+        <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+          {f.loyalty ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Loyalty points"
+              onPress={() => router.push("/(tabs)/rewards" as Href)}
+              style={{
+                paddingHorizontal: 10,
+                paddingVertical: 8,
+                borderRadius: 999,
+                backgroundColor: theme.primary,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              <View
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: 4,
+                  backgroundColor: theme.accent,
+                }}
+              />
+              <Text style={{ color: "#F7F0E8", fontWeight: "800", fontSize: 12 }}>
+                {loyalty?.balance == null ? "—" : loyalty.balance} pts
+              </Text>
+            </Pressable>
+          ) : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Notifications"
@@ -219,9 +247,9 @@ export default function HomeScreen() {
           <SectionHeader
             title="Featured deal"
             actionLabel="All"
-            onAction={() => router.push("/(tabs)/shop")}
+            onAction={() => router.push("/(tabs)/deals" as Href)}
           />
-          <Card onPress={() => router.push("/(tabs)/shop")}>
+          <Card onPress={() => router.push("/(tabs)/deals" as Href)}>
             {featuredDeal.imageUrl ? (
               <Image
                 source={{ uri: featuredDeal.imageUrl }}
@@ -286,15 +314,14 @@ export default function HomeScreen() {
         <Link href="/salons" asChild>
           <OutlineButton label={`${bundle.salons.length || 0} salon locations`} />
         </Link>
-        {f.product_catalog || bundle.deals.length ? (
-          <Link href="/(tabs)/shop" asChild>
-            <OutlineButton
-              label={
-                f.product_catalog
-                  ? `${bundle.products.length} products · ${bundle.deals.length} deals`
-                  : `${bundle.deals.length} deals`
-              }
-            />
+        {f.product_catalog ? (
+          <Link href={"/(tabs)/products" as Href} asChild>
+            <OutlineButton label={`${bundle.products.length} products`} />
+          </Link>
+        ) : null}
+        {f.deals || bundle.deals.length ? (
+          <Link href={"/(tabs)/deals" as Href} asChild>
+            <OutlineButton label={`${bundle.deals.length} deals`} />
           </Link>
         ) : null}
         {!profile.phone ? (

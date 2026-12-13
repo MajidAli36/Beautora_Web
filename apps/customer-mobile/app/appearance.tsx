@@ -5,19 +5,17 @@ import { THEME_PRESETS, type ThemePresetId } from "../src/theme/presets";
 import { radius, space } from "../src/theme";
 
 export default function AppearanceScreen() {
-  const { theme, preferences, setThemeId, bundle } = useApp();
-  const brandPrimary = bundle?.config.settings.branding.primaryColor;
-  const brandAccent = bundle?.config.settings.branding.accentColor;
+  const { theme, preferences, setThemeId } = useApp();
 
   return (
     <Screen>
       <Text style={{ fontSize: 24, fontWeight: "800", color: theme.text }}>Appearance</Text>
-      <Muted>Choose how the customer app looks on your phone.</Muted>
+      <Muted>
+        Default is Salon classic (burgundy, off-white & light gold). Pick another look anytime.
+      </Muted>
 
       <View style={{ gap: 12, marginTop: 8 }}>
         {THEME_PRESETS.map((p) => {
-          const primary = p.id === "salon" ? brandPrimary || p.primary : p.primary;
-          const accent = p.id === "salon" ? brandAccent || p.accent : p.accent;
           const active = preferences.themeId === p.id;
           return (
             <Pressable
@@ -26,7 +24,7 @@ export default function AppearanceScreen() {
               style={{
                 borderRadius: radius.lg,
                 borderWidth: active ? 2 : 1,
-                borderColor: active ? primary : theme.border,
+                borderColor: active ? p.primary : theme.border,
                 backgroundColor: theme.card,
                 padding: space.md,
                 flexDirection: "row",
@@ -36,7 +34,7 @@ export default function AppearanceScreen() {
             >
               <View style={{ flexDirection: "row", gap: 6 }}>
                 <View
-                  style={{ width: 26, height: 40, borderRadius: 10, backgroundColor: primary }}
+                  style={{ width: 26, height: 40, borderRadius: 10, backgroundColor: p.primary }}
                 />
                 <View
                   style={{
@@ -49,15 +47,18 @@ export default function AppearanceScreen() {
                   }}
                 />
                 <View
-                  style={{ width: 26, height: 40, borderRadius: 10, backgroundColor: accent }}
+                  style={{ width: 26, height: 40, borderRadius: 10, backgroundColor: p.accent }}
                 />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={{ fontWeight: "800", color: theme.text }}>{p.name}</Text>
+                <Text style={{ fontWeight: "800", color: theme.text }}>
+                  {p.name}
+                  {p.id === "salon" ? " · Default" : ""}
+                </Text>
                 <Muted>{p.description}</Muted>
               </View>
               {active ? (
-                <Text style={{ color: primary, fontWeight: "900" }}>✓</Text>
+                <Text style={{ color: p.primary, fontWeight: "900" }}>✓</Text>
               ) : null}
             </Pressable>
           );

@@ -4,6 +4,7 @@ import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AppProvider, useApp } from "../src/context/AppContext";
 import { AppFlashBanner, LoadingState } from "../src/components/ui";
+import { ReviewPromptModal } from "../src/components/ReviewPromptModal";
 import {
   addForegroundNotificationListener,
   addNotificationResponseListener,
@@ -21,6 +22,9 @@ function RootStack() {
     needsPinUnlock,
     isDark,
     showFlash,
+    reviewPrompt,
+    clearReviewPrompt,
+    refreshReviewPrompt,
   } = useApp();
   const title =
     bundle?.config.settings.branding.appName || "Hair and Care";
@@ -55,10 +59,18 @@ function RootStack() {
 
   useEffect(() => {
     if (!ready || needsOnboarding || needsPinUnlock) return;
-    const tapSub = addNotificationResponseListener(() => {
+    const tapSub = addNotificationResponseListener((data) => {
+      if (data?.kind === "review_prompt") {
+        void refreshReviewPrompt();
+        router.replace(TABS_HREF);
+        return;
+      }
       router.push(NOTIFICATIONS_HREF);
     });
-    const fgSub = addForegroundNotificationListener((titleText, body) => {
+    const fgSub = addForegroundNotificationListener((titleText, body, data) => {
+      if (data?.kind === "review_prompt") {
+        void refreshReviewPrompt();
+      }
       showFlash({
         title: titleText || "Salon update",
         body: body || undefined,
@@ -69,7 +81,14 @@ function RootStack() {
       tapSub.remove();
       fgSub.remove();
     };
-  }, [needsOnboarding, needsPinUnlock, ready, router, showFlash]);
+  }, [
+    needsOnboarding,
+    needsPinUnlock,
+    ready,
+    router,
+    showFlash,
+    refreshReviewPrompt,
+  ]);
 
   if (!ready) return <LoadingState label="Opening…" />;
 
@@ -77,13 +96,24 @@ function RootStack() {
     <>
       <StatusBar style={isDark ? "light" : "dark"} />
       <AppFlashBanner />
+      {reviewPrompt && !needsOnboarding && !needsPinUnlock ? (
+        <ReviewPromptModal
+          prompt={reviewPrompt}
+          onResolved={() => {
+            clearReviewPrompt();
+            void refreshReviewPrompt();
+          }}
+        />
+      ) : null}
       <Stack
         screenOptions={{
           headerShadowVisible: false,
           headerStyle: { backgroundColor: theme.bg },
           headerTintColor: theme.primary,
           headerTitleStyle: { fontWeight: "700", color: theme.text },
+          headerBackTitle: "Back",
           contentStyle: { backgroundColor: theme.bg },
+          animation: "slide_from_right",
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -104,6 +134,7 @@ function RootStack() {
         <Stack.Screen name="salons" options={{ title: "Our salons" }} />
         <Stack.Screen name="profile" options={{ title: "My profile" }} />
         <Stack.Screen name="invite" options={{ title: "Invite friends" }} />
+        <Stack.Screen name="reviews" options={{ title: "Reviews" }} />
         <Stack.Screen name="book" options={{ title: `Book · ${title}` }} />
       </Stack>
     </>

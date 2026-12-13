@@ -5,13 +5,15 @@ import { useApp } from "../context/AppContext";
 type NavItem = {
   label: string;
   href: Href;
+  feature?: "products" | "deals" | "rewards";
 };
 
 const ITEMS: NavItem[] = [
   { label: "Home", href: "/(tabs)" },
   { label: "Book", href: "/book" },
-  { label: "Shop", href: "/(tabs)/shop" },
-  { label: "Rewards", href: "/(tabs)/rewards" },
+  { label: "Products", href: "/(tabs)/products" as Href, feature: "products" },
+  { label: "Deals", href: "/(tabs)/deals" as Href, feature: "deals" },
+  { label: "Rewards", href: "/(tabs)/rewards" as Href, feature: "rewards" },
   { label: "More", href: "/(tabs)/more" },
 ];
 
@@ -20,7 +22,11 @@ export function QuickNav({ active }: { active?: string }) {
   const { theme, bundle } = useApp();
   const features = bundle?.config.settings.features ?? {};
   const items = ITEMS.filter((item) => {
-    if (item.label === "Rewards") {
+    if (item.feature === "products") return Boolean(features.product_catalog);
+    if (item.feature === "deals") {
+      return Boolean(features.deals) || (bundle?.deals.length ?? 0) > 0;
+    }
+    if (item.feature === "rewards") {
       return Boolean(features.loyalty || features.leaderboard);
     }
     return true;

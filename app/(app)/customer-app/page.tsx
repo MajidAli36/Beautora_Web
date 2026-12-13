@@ -120,6 +120,8 @@ export default async function SalonCustomerAppPage() {
         leaderboardTiers={data.leaderboardTiers ?? []}
         pointsHistory={data.pointsHistory ?? []}
         notifications={data.notifications ?? []}
+        reviews={data.reviews ?? []}
+        reelComments={data.reelComments ?? []}
         services={data.services ?? []}
       />
     </div>

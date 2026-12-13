@@ -18,8 +18,10 @@ import {
   salonDeleteAppProduct,
   salonDeletePointType,
   salonDeleteReel,
+  salonDeleteReelComment,
   salonGetReel,
   salonGrantTestPoints,
+  salonSetReelCommentStatus,
   salonPublishCustomerApp,
   salonSaveCustomerAppDraft,
   salonSaveLeaderboardRules,
@@ -32,6 +34,8 @@ import {
   salonToggleAppProduct,
   salonToggleNotification,
   salonToggleReel,
+  salonDeleteReview,
+  salonSetReviewStatus,
   salonUpdateAppDeal,
   salonUpdateAppProduct,
   salonUpdatePointType,
@@ -39,6 +43,8 @@ import {
   salonUpsertAppCustomer,
 } from "@/lib/actions/customer-apps-salon";
 import type { CustomerAppNotification } from "@/lib/customer-apps/notifications";
+import type { AppReview } from "@/lib/customer-apps/review-types";
+import { targetTypeLabel } from "@/lib/customer-apps/review-types";
 import type {
   AppBookingRow,
   AppCustomer,
@@ -68,6 +74,7 @@ type Tab =
   | "bookings"
   | "products"
   | "deals"
+  | "reviews"
   | "points"
   | "notifications"
   | "leaderboard"
@@ -79,6 +86,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "bookings", label: "App bookings" },
   { id: "products", label: "App products" },
   { id: "deals", label: "Deals" },
+  { id: "reviews", label: "Reviews" },
   { id: "points", label: "Points & rules" },
   { id: "notifications", label: "Notifications" },
   { id: "leaderboard", label: "Leaderboard" },
@@ -244,8 +252,16 @@ export function SalonCustomerAppDashboard(props: {
   reels: CustomerAppReel[];
   appCustomers: AppCustomer[];
   appBookings: AppBookingRow[];
-  appProducts: (AppProduct & { image_preview?: string })[];
-  appDeals: (AppDeal & { image_preview?: string })[];
+  appProducts: (AppProduct & {
+    image_preview?: string;
+    avg_rating?: number;
+    rating_count?: number;
+  })[];
+  appDeals: (AppDeal & {
+    image_preview?: string;
+    avg_rating?: number;
+    rating_count?: number;
+  })[];
   pointTypes: PointType[];
   leaderboardTiers: (LeaderboardTier & { reward_image_preview?: string })[];
   pointsHistory: {
@@ -258,6 +274,15 @@ export function SalonCustomerAppDashboard(props: {
     created_at: string;
   }[];
   notifications: CustomerAppNotification[];
+  reviews: AppReview[];
+  reelComments: {
+    id: string;
+    reel_id: string;
+    author_name: string;
+    body: string;
+    status: "published" | "hidden";
+    created_at: string;
+  }[];
   services: { id: string; name: string; loyalty_points: number | null }[];
 }) {
   const {
@@ -275,6 +300,8 @@ export function SalonCustomerAppDashboard(props: {
     leaderboardTiers,
     pointsHistory,
     notifications,
+    reviews,
+    reelComments,
     services: initialServices,
   } = props;
   const [services, setServices] = useState(initialServices);
@@ -994,6 +1021,7 @@ export function SalonCustomerAppDashboard(props: {
                         <th className="px-3 py-2 font-medium">Image</th>
                         <th className="px-3 py-2 font-medium">Product</th>
                         <th className="px-3 py-2 font-medium">Price</th>
+                        <th className="px-3 py-2 font-medium">Rating</th>
                         <th className="px-3 py-2 font-medium">Status</th>
                         <th className="px-3 py-2 font-medium">Actions</th>
                       </tr>
@@ -1028,6 +1056,11 @@ export function SalonCustomerAppDashboard(props: {
                             ) : null}
                           </td>
                           <td className="px-3 py-2 tabular-nums">{p.price}</td>
+                          <td className="px-3 py-2 text-xs tabular-nums">
+                            {(p.rating_count ?? 0) > 0
+                              ? `${p.avg_rating?.toFixed(1)}★ (${p.rating_count})`
+                              : "—"}
+                          </td>
                           <td className="px-3 py-2">
                             <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
                               {p.is_active ? "Visible" : "Hidden"}
@@ -1265,6 +1298,7 @@ export function SalonCustomerAppDashboard(props: {
                         <th className="px-3 py-2 font-medium">Image</th>
                         <th className="px-3 py-2 font-medium">Deal</th>
                         <th className="px-3 py-2 font-medium">Discount</th>
+                        <th className="px-3 py-2 font-medium">Rating</th>
                         <th className="px-3 py-2 font-medium">Status</th>
                         <th className="px-3 py-2 font-medium">Actions</th>
                       </tr>
@@ -1301,6 +1335,11 @@ export function SalonCustomerAppDashboard(props: {
                           <td className="px-3 py-2 tabular-nums">
                             {d.discount_percent != null
                               ? `${d.discount_percent}%`
+                              : "—"}
+                          </td>
+                          <td className="px-3 py-2 text-xs tabular-nums">
+                            {(d.rating_count ?? 0) > 0
+                              ? `${d.avg_rating?.toFixed(1)}★ (${d.rating_count})`
                               : "—"}
                           </td>
                           <td className="px-3 py-2">
@@ -1358,6 +1397,145 @@ export function SalonCustomerAppDashboard(props: {
               )}
             </PaginatedList>
           </div>
+        </section>
+      )}
+
+      {tab === "reviews" && (
+        <section className="space-y-4">
+          <div className="rounded-lg border p-4 space-y-2">
+            <h3 className="font-semibold">Reviews</h3>
+            <p className="text-sm text-muted-foreground">
+              Star ratings for services and products used in the app — including reviews
+              customers submit after a POS visit (blocking in-app popup), invoice
+              collection, and catalog ratings. Hide anything that should not appear
+              publicly in the customer app.
+            </p>
+          </div>
+          <PaginatedList
+            items={reviews}
+            pageSize={12}
+            empty={
+              <p className="rounded-md border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
+                No reviews yet. After a POS sale, open the invoice and use{" "}
+                <span className="font-medium text-foreground">Review this visit</span>.
+              </p>
+            }
+            search={{
+              placeholder: "Search reviews…",
+              label: "Search reviews",
+              getText: (r) =>
+                `${r.target_name} ${r.target_type} ${r.comment} ${r.reviewer_name} ${r.status} ${r.rating}`,
+              emptyFiltered: (
+                <p className="text-sm text-muted-foreground">No reviews match.</p>
+              ),
+            }}
+          >
+            {(slice) => (
+              <div className="overflow-x-auto rounded-md border">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/40 text-left">
+                    <tr>
+                      <th className="px-3 py-2 font-medium">When</th>
+                      <th className="px-3 py-2 font-medium">Target</th>
+                      <th className="px-3 py-2 font-medium">Stars</th>
+                      <th className="px-3 py-2 font-medium">Comment</th>
+                      <th className="px-3 py-2 font-medium">By</th>
+                      <th className="px-3 py-2 font-medium">Sale</th>
+                      <th className="px-3 py-2 font-medium">Status</th>
+                      <th className="px-3 py-2 font-medium">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {slice.map((r) => (
+                      <tr key={r.id} className="border-t align-top">
+                        <td className="px-3 py-2 text-xs text-muted-foreground whitespace-nowrap">
+                          {new Date(r.created_at).toLocaleString()}
+                        </td>
+                        <td className="px-3 py-2">
+                          <div className="font-medium">{r.target_name || "—"}</div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {targetTypeLabel(r.target_type)}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2 tabular-nums whitespace-nowrap">
+                          {"★".repeat(r.rating)}
+                          <span className="text-muted-foreground">
+                            {"☆".repeat(Math.max(0, 5 - r.rating))}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 max-w-[220px] text-xs text-muted-foreground">
+                          {r.comment || "—"}
+                        </td>
+                        <td className="px-3 py-2 text-xs">
+                          {r.reviewer_name || "—"}
+                        </td>
+                        <td className="px-3 py-2 text-xs">
+                          {r.sale_id ? (
+                            <Link
+                              href={`/sales/${r.sale_id}`}
+                              className="text-primary underline-offset-2 hover:underline"
+                            >
+                              Invoice
+                            </Link>
+                          ) : (
+                            "App"
+                          )}
+                        </td>
+                        <td className="px-3 py-2">
+                          <span className="rounded-full bg-muted px-2 py-0.5 text-xs capitalize">
+                            {r.status}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2">
+                          <div className="flex flex-wrap gap-1">
+                            {r.status !== "published" ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={busy}
+                                onClick={() =>
+                                  run(
+                                    () => salonSetReviewStatus(r.id, "published"),
+                                    "Published"
+                                  )
+                                }
+                              >
+                                Publish
+                              </Button>
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={busy}
+                                onClick={() =>
+                                  run(
+                                    () => salonSetReviewStatus(r.id, "hidden"),
+                                    "Hidden"
+                                  )
+                                }
+                              >
+                                Hide
+                              </Button>
+                            )}
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={busy}
+                              onClick={() =>
+                                run(() => salonDeleteReview(r.id), "Deleted")
+                              }
+                            >
+                              Delete
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </PaginatedList>
         </section>
       )}
 
@@ -3037,6 +3215,130 @@ export function SalonCustomerAppDashboard(props: {
                 )}
               </tbody>
             </table>
+          </div>
+
+          <div className="rounded-lg border p-4 space-y-3">
+            <div>
+              <h3 className="font-semibold">Reel comments</h3>
+              <p className="text-sm text-muted-foreground">
+                Comments customers leave inside the app Reels player. Hide or delete
+                anything that should not stay public.
+              </p>
+            </div>
+            <PaginatedList
+              items={reelComments}
+              pageSize={10}
+              empty={
+                <p className="rounded-md border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
+                  No reel comments yet.
+                </p>
+              }
+              search={{
+                placeholder: "Search comments…",
+                label: "Search reel comments",
+                getText: (c) =>
+                  `${c.author_name} ${c.body} ${c.status} ${c.reel_id}`,
+                emptyFiltered: (
+                  <p className="text-sm text-muted-foreground">No comments match.</p>
+                ),
+              }}
+            >
+              {(slice) => (
+                <div className="overflow-x-auto rounded-md border">
+                  <table className="w-full text-sm">
+                    <thead className="bg-muted/40 text-left">
+                      <tr>
+                        <th className="px-3 py-2 font-medium">When</th>
+                        <th className="px-3 py-2 font-medium">Reel</th>
+                        <th className="px-3 py-2 font-medium">By</th>
+                        <th className="px-3 py-2 font-medium">Comment</th>
+                        <th className="px-3 py-2 font-medium">Status</th>
+                        <th className="px-3 py-2 font-medium">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {slice.map((c) => {
+                        const reelTitle =
+                          reels.find((r) => r.id === c.reel_id)?.title ||
+                          c.reel_id.slice(0, 8);
+                        return (
+                          <tr key={c.id} className="border-t align-top">
+                            <td className="px-3 py-2 text-xs text-muted-foreground whitespace-nowrap">
+                              {new Date(c.created_at).toLocaleString()}
+                            </td>
+                            <td className="px-3 py-2 text-xs font-medium">
+                              {reelTitle}
+                            </td>
+                            <td className="px-3 py-2 text-xs">
+                              {c.author_name || "—"}
+                            </td>
+                            <td className="px-3 py-2 max-w-[260px] text-xs text-muted-foreground">
+                              {c.body}
+                            </td>
+                            <td className="px-3 py-2">
+                              <span className="rounded-full bg-muted px-2 py-0.5 text-xs capitalize">
+                                {c.status}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2">
+                              <div className="flex flex-wrap gap-1">
+                                {c.status !== "published" ? (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      run(
+                                        () =>
+                                          salonSetReelCommentStatus(
+                                            c.id,
+                                            "published"
+                                          ),
+                                        "Published"
+                                      )
+                                    }
+                                  >
+                                    Publish
+                                  </Button>
+                                ) : (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      run(
+                                        () =>
+                                          salonSetReelCommentStatus(c.id, "hidden"),
+                                        "Hidden"
+                                      )
+                                    }
+                                  >
+                                    Hide
+                                  </Button>
+                                )}
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    run(
+                                      () => salonDeleteReelComment(c.id),
+                                      "Deleted"
+                                    )
+                                  }
+                                >
+                                  Delete
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </PaginatedList>
           </div>
         </section>
       )}

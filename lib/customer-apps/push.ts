@@ -178,8 +178,8 @@ export async function sendExpoPushToCustomer(input: {
       priority: "high",
       channelId: "salon-alerts",
       data: {
-        ...(input.data || {}),
         screen: "notifications",
+        ...(input.data || {}),
       },
     }));
     await postExpoChunks(messages);

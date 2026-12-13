@@ -20,19 +20,31 @@ export async function GET(request: Request) {
     return true;
   });
 
+  const { aggregatesForTargets } = await import("@/lib/customer-apps/reviews");
+  const aggs = await aggregatesForTargets(
+    ctx.app.id,
+    "deal",
+    active.map((d) => d.id)
+  ).catch(() => new Map());
+
   const mapped = await Promise.all(
-    active.map(async (d) => ({
-      id: d.id,
-      title: d.title,
-      description: d.description,
-      discountPercent: d.discount_percent,
-      discountAmount: d.discount_amount,
-      imageUrl: (await resolveCustomerAppMediaUrl(d.image_url)) ?? d.image_url,
-      startsAt: d.starts_at,
-      endsAt: d.ends_at,
-      appProductId: d.app_product_id,
-      serviceId: d.service_id,
-    }))
+    active.map(async (d) => {
+      const agg = aggs.get(d.id);
+      return {
+        id: d.id,
+        title: d.title,
+        description: d.description,
+        discountPercent: d.discount_percent,
+        discountAmount: d.discount_amount,
+        imageUrl: (await resolveCustomerAppMediaUrl(d.image_url)) ?? d.image_url,
+        startsAt: d.starts_at,
+        endsAt: d.ends_at,
+        appProductId: d.app_product_id,
+        serviceId: d.service_id,
+        avgRating: agg?.avg_rating ?? 0,
+        ratingCount: agg?.rating_count ?? 0,
+      };
+    })
   );
   return jsonCached({ deals: mapped });
 }

@@ -1,6 +1,8 @@
-/** Local defaults — Hair and Care Salon maroon / cream / gold. */
-const DEFAULT_PRIMARY = "#4A0A12";
-const DEFAULT_ACCENT = "#D4AF37";
+/** Locked Hair and Care look — burgundy · off-white · light gold. */
+export const SALON_PRIMARY = "#4A0A12";
+export const SALON_ACCENT = "#D4AF37";
+const DEFAULT_PRIMARY = SALON_PRIMARY;
+const DEFAULT_ACCENT = SALON_ACCENT;
 
 export type AppTheme = {
   primary: string;
@@ -46,7 +48,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   {
     id: "salon",
     name: "Salon classic",
-    description: "Default — off-white, burgundy & gold",
+    description: "Default — burgundy, off-white & light gold",
     primary: DEFAULT_PRIMARY,
     accent: DEFAULT_ACCENT,
     bg: "#F8F4EE",
@@ -153,16 +155,19 @@ export function getThemePreset(id: ThemePresetId | string | null | undefined) {
   return THEME_PRESETS.find((t) => t.id === id) ?? THEME_PRESETS[0];
 }
 
+/**
+ * Build the live theme. Salon classic is locked to burgundy / off-white / light gold
+ * so CMS teal (or empty) brand colors never replace the client default look.
+ */
 export function buildThemeFromPreset(
   presetId: ThemePresetId | string | null | undefined,
-  brandPrimary?: string,
-  brandAccent?: string
+  _brandPrimary?: string,
+  _brandAccent?: string
 ): AppTheme {
   const preset = getThemePreset(presetId);
-  const useBrand = preset.id === "salon";
   return {
-    primary: useBrand ? brandPrimary || preset.primary : preset.primary,
-    accent: useBrand ? brandAccent || preset.accent : preset.accent,
+    primary: preset.primary,
+    accent: preset.accent,
     bg: preset.bg,
     bgSoft: preset.bgSoft,
     card: preset.card,

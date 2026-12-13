@@ -86,12 +86,17 @@ export function addNotificationResponseListener(
 }
 
 export function addForegroundNotificationListener(
-  onReceive: (title: string | null, body: string | null) => void
+  onReceive: (
+    title: string | null,
+    body: string | null,
+    data?: Record<string, unknown>
+  ) => void
 ) {
   return Notifications.addNotificationReceivedListener((notification) => {
     onReceive(
       notification.request.content.title ?? null,
-      notification.request.content.body ?? null
+      notification.request.content.body ?? null,
+      (notification.request.content.data || {}) as Record<string, unknown>
     );
   });
 }

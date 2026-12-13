@@ -615,3 +615,78 @@ export async function awardPosLoyaltyForSale(input: {
     return { error: e instanceof Error ? e.message : "Earn failed" };
   }
 }
+
+/**
+ * After POS checkout — create a blocking in-app review prompt + push the customer.
+ * Soft-skips when the customer app is unpublished or there are no reviewable lines.
+ * Does not require loyalty to be enabled.
+ */
+export async function promptPosSaleReview(input: {
+  saleId: string;
+  phone: string;
+  salonCustomerId?: string | null;
+  items: {
+    itemType: "SERVICE" | "PRODUCT";
+    itemId: string;
+    name: string;
+  }[];
+}): Promise<ActionResult & { promptId?: string }> {
+  try {
+    const canPos = await checkAction("pos.sell");
+    if (!canPos) return { success: true };
+    const org = await requireOrganization();
+    const app = await getCustomerAppByOrg(org.organizationId);
+    if (!app || !isPublishedLive(app.status)) return { success: true };
+
+    const phone = normalizeLoyaltyPhone(input.phone);
+    if (phoneDigitCount(phone) < 10) return { success: true };
+
+    const reviewItems = input.items
+      .filter((i) => i.itemId && i.name)
+      .map((i) => ({
+        targetType:
+          i.itemType === "SERVICE"
+            ? ("service" as const)
+            : ("pos_product" as const),
+        targetId: i.itemId,
+        targetName: i.name.trim() || "Item",
+      }));
+    if (!reviewItems.length) return { success: true };
+
+    const { upsertAppCustomer } = await import("@/lib/customer-apps/domain");
+    const appCustomer = await upsertAppCustomer({
+      customerAppId: app.id,
+      organizationId: org.organizationId,
+      firstName: "POS",
+      phone,
+      salonCustomerId: input.salonCustomerId ?? null,
+    });
+
+    const { createSaleReviewPrompt } = await import(
+      "@/lib/customer-apps/review-prompts"
+    );
+    const prompt = await createSaleReviewPrompt({
+      customerAppId: app.id,
+      organizationId: org.organizationId,
+      appCustomerId: appCustomer.id,
+      crmCustomerId: input.salonCustomerId ?? null,
+      saleId: input.saleId,
+      items: reviewItems,
+    });
+
+    if (prompt) {
+      const { sendExpoPushToCustomer } = await import("@/lib/customer-apps/push");
+      void sendExpoPushToCustomer({
+        customerAppId: app.id,
+        appCustomerId: appCustomer.id,
+        title: "How was your visit?",
+        body: "Please rate your visit — it only takes a moment.",
+        data: { kind: "review_prompt", promptId: prompt.id, screen: "home" },
+      });
+    }
+
+    return { success: true, promptId: prompt?.id };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Review prompt failed" };
+  }
+}

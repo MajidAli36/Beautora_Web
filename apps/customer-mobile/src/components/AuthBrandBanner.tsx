@@ -1,4 +1,5 @@
 import { Image, useWindowDimensions, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   DEFAULT_BRAND,
   DEFAULT_BRAND_LOGO,
@@ -6,8 +7,9 @@ import {
 import { radius, space } from "../theme";
 
 /**
- * Full-width, short brand strip for login / register.
- * Caps height so phones, tablets, and web all stay compact.
+ * Full-width brand strip for login / register.
+ * Extends under the status bar (burgundy) so clock/icons stay readable with
+ * StatusBar style="light" on auth screens. Logo sits below the notch/time.
  */
 export function AuthBrandBanner({
   bleed = true,
@@ -16,9 +18,10 @@ export function AuthBrandBanner({
   bleed?: boolean;
 }) {
   const { width: windowWidth } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
 
-  // Short band on every device: ~18% of width, clamped 68–104px
-  const bannerHeight = Math.round(
+  // Short band on every device: ~18% of width, clamped 68–104px (logo area only)
+  const logoBand = Math.round(
     Math.min(104, Math.max(68, windowWidth * 0.18))
   );
 
@@ -28,8 +31,11 @@ export function AuthBrandBanner({
         width: bleed ? windowWidth : "100%",
         alignSelf: bleed ? "center" : "stretch",
         marginHorizontal: bleed ? -space.lg : 0,
+        // Cancel Screen top padding so burgundy reaches the physical top edge
+        marginTop: bleed ? -space.lg : 0,
         marginBottom: space.md,
-        height: bannerHeight,
+        paddingTop: Math.max(insets.top, 12),
+        height: logoBand + Math.max(insets.top, 12),
         backgroundColor: DEFAULT_BRAND.primaryColor,
         borderRadius: bleed ? 0 : radius.lg,
         overflow: "hidden",
@@ -44,7 +50,7 @@ export function AuthBrandBanner({
         source={DEFAULT_BRAND_LOGO}
         style={{
           width: "100%",
-          height: "100%",
+          height: logoBand,
         }}
         resizeMode="contain"
         accessibilityIgnoresInvertColors

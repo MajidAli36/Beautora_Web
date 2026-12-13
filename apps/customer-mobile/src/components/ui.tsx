@@ -14,6 +14,7 @@ import {
   type TextInputProps,
   type ViewStyle,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useApp } from "../context/AppContext";
 import { DEFAULT_BRAND_LOGO_ASPECT } from "../brand/defaults";
 import { radius, space } from "../theme";
@@ -28,21 +29,32 @@ export function Screen({
   refreshing,
   padded = true,
   bottomPad = 40,
+  /** Extra top inset for screens without a nav header (auth). Default off — tab/stack headers already clear the notch. */
+  safeTop = false,
 }: {
   children: React.ReactNode;
   onRefresh?: () => void;
   refreshing?: boolean;
   padded?: boolean;
   bottomPad?: number;
+  safeTop?: boolean;
 }) {
   const { theme } = useApp();
+  const insets = useSafeAreaInsets();
+  const topPad = (padded ? space.lg : 0) + (safeTop ? Math.max(insets.top, 0) : 0);
+  const bottom = bottomPad + Math.max(insets.bottom, 0);
+
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: theme.bg }}
       contentContainerStyle={[
         styles.page,
-        padded && { padding: space.lg },
-        { paddingBottom: bottomPad },
+        padded && {
+          paddingHorizontal: space.lg,
+          paddingTop: topPad,
+        },
+        !padded && safeTop ? { paddingTop: Math.max(insets.top, 0) } : null,
+        { paddingBottom: bottom },
       ]}
       keyboardShouldPersistTaps="handled"
       refreshControl={
@@ -62,8 +74,21 @@ export function Screen({
 
 export function Center({ children }: { children: React.ReactNode }) {
   const { theme } = useApp();
+  const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.center, { backgroundColor: theme.bg }]}>{children}</View>
+    <View
+      style={[
+        styles.center,
+        {
+          backgroundColor: theme.bg,
+          paddingTop: insets.top,
+          paddingBottom: insets.bottom,
+          paddingHorizontal: space.lg,
+        },
+      ]}
+    >
+      {children}
+    </View>
   );
 }
 
@@ -399,6 +424,7 @@ export const PrimaryButton = forwardRef<
 /** Global success / info banner — works on web + native (Alert is weak on web). */
 export function AppFlashBanner() {
   const { flash, clearFlash, theme } = useApp();
+  const insets = useSafeAreaInsets();
   if (!flash) return null;
   const tone = flash.tone || "success";
   const bg =
@@ -414,7 +440,7 @@ export function AppFlashBanner() {
         position: "absolute",
         left: 12,
         right: 12,
-        top: 52,
+        top: Math.max(insets.top, 12) + 8,
         zIndex: 1000,
         backgroundColor: bg,
         borderRadius: radius.lg,
