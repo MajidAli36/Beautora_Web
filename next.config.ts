@@ -30,23 +30,15 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   compress: true,
   allowedDevOrigins: [...BEAUTORA_PRODUCTION_HOSTS],
-  serverActions: {
-    bodySizeLimit: "6mb",
-    allowedOrigins: [...BEAUTORA_PRODUCTION_HOSTS],
-  },
   experimental: {
     /** Tree-shake icon/chart barrels so pages don't pull the full packages. */
     optimizePackageImports: ["lucide-react", "recharts", "date-fns"],
     // Middleware/proxy body clone limit (headroom for 100 MB reel videos + multipart).
     proxyClientMaxBodySize: "110mb",
     serverActions: {
-<<<<<<< HEAD
       // Images ≤5MB; reel videos ≤100MB (FormData overhead needs spare capacity).
       bodySizeLimit: "110mb",
-=======
-      bodySizeLimit: "6mb",
       allowedOrigins: [...BEAUTORA_PRODUCTION_HOSTS],
->>>>>>> e4e5129 (Your commit message)
     },
   },
   images: {
