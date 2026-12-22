@@ -99,6 +99,14 @@ function Set-LeanSettings([string]$path, [string]$url, [string]$zkHost, [int]$zk
   $da.Beautora | Add-Member -NotePropertyName AppUrl -NotePropertyValue $url -Force
   $da.Beautora | Add-Member -NotePropertyName AttendanceSyncEnabled -NotePropertyValue $true -Force
   $da.Beautora | Add-Member -NotePropertyName AttendanceSyncIntervalSeconds -NotePropertyValue 30 -Force
+  $da | Add-Member -NotePropertyName AllowedOrigins -NotePropertyValue @(
+    "https://www.beautora.app",
+    "https://beautora.app",
+    "http://158.220.110.8",
+    "https://158.220.110.8",
+    "http://localhost:3000",
+    "https://localhost:3000"
+  ) -Force
   if (-not $da.Zkteco) {
     $da | Add-Member -NotePropertyName Zkteco -NotePropertyValue ([pscustomobject]@{}) -Force
   }
@@ -136,6 +144,13 @@ New-Service `
   -DisplayName $DisplayName `
   -Description "Local SyncOps hardware bridge. Devices stay on this PC; attendance syncs to $cloudUrl." `
   -StartupType Automatic | Out-Null
+
+# Service-specific env wins over machine env (this is what the agent actually reads).
+$svcKey = "HKLM:\SYSTEM\CurrentControlSet\Services\$ServiceName"
+New-ItemProperty -Path $svcKey -Name Environment -PropertyType MultiString -Force -Value @(
+  "ASPNETCORE_ENVIRONMENT=Production",
+  "BEAUTORA_APP_URL=$cloudUrl"
+) | Out-Null
 
 # Delayed auto-start = less RAM/CPU fight during Windows boot
 sc.exe config $ServiceName start= delayed-auto | Out-Null

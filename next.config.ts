@@ -1,11 +1,15 @@
 import type { NextConfig } from "next";
+import { BEAUTORA_PRODUCTION_HOSTS } from "./lib/platform/production-hosts";
 
 const securityHeaders = [
   { key: "X-DNS-Prefetch-Control", value: "on" },
   { key: "X-Frame-Options", value: "SAMEORIGIN" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  {
+    key: "Permissions-Policy",
+    value: "camera=(), microphone=(), geolocation=(), loopback-network=(self), local-network=(self)",
+  },
 ];
 
 function hostnameFromUrl(raw: string | undefined): string | null {
@@ -25,14 +29,24 @@ const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
   compress: true,
+  allowedDevOrigins: [...BEAUTORA_PRODUCTION_HOSTS],
+  serverActions: {
+    bodySizeLimit: "6mb",
+    allowedOrigins: [...BEAUTORA_PRODUCTION_HOSTS],
+  },
   experimental: {
     /** Tree-shake icon/chart barrels so pages don't pull the full packages. */
     optimizePackageImports: ["lucide-react", "recharts", "date-fns"],
     // Middleware/proxy body clone limit (headroom for 100 MB reel videos + multipart).
     proxyClientMaxBodySize: "110mb",
     serverActions: {
+<<<<<<< HEAD
       // Images ≤5MB; reel videos ≤100MB (FormData overhead needs spare capacity).
       bodySizeLimit: "110mb",
+=======
+      bodySizeLimit: "6mb",
+      allowedOrigins: [...BEAUTORA_PRODUCTION_HOSTS],
+>>>>>>> e4e5129 (Your commit message)
     },
   },
   images: {

@@ -100,9 +100,23 @@ export function saveSyncOpsAgentConfig(input: { baseUrl?: string }) {
   }
 }
 
+type AgentFetchInit = RequestInit & {
+  apiKey?: string;
+  baseUrl?: string;
+  targetAddressSpace?: "loopback" | "local" | "public";
+};
+
+function agentLoopbackFetch(url: string, init?: AgentFetchInit) {
+  return fetch(url, {
+    ...init,
+    cache: "no-store",
+    targetAddressSpace: "loopback",
+  } as AgentFetchInit);
+}
+
 async function agentFetch<T>(
   path: string,
-  init?: RequestInit & { apiKey?: string; baseUrl?: string }
+  init?: AgentFetchInit
 ): Promise<T> {
   const cfg = getSyncOpsAgentConfig();
   const baseUrl = (init?.baseUrl ?? cfg.baseUrl).replace(/\/$/, "");
@@ -119,10 +133,9 @@ async function agentFetch<T>(
 
   let res: Response;
   try {
-    res = await fetch(`${baseUrl}${path}`, {
+    res = await agentLoopbackFetch(`${baseUrl}${path}`, {
       ...rest,
       headers,
-      cache: "no-store",
     });
   } catch {
     throw new Error(
@@ -143,7 +156,7 @@ async function agentFetch<T>(
 export async function getAgentHealth() {
   const cfg = getSyncOpsAgentConfig();
   try {
-    const res = await fetch(`${cfg.baseUrl}/api/health`, { cache: "no-store" });
+    const res = await agentLoopbackFetch(`${cfg.baseUrl}/api/health`);
     if (!res.ok) throw new Error(`Health check failed (${res.status})`);
     return (await res.json()) as SyncOpsAgentHealth;
   } catch {

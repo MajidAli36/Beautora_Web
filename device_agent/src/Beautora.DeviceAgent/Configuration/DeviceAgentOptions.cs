@@ -15,13 +15,7 @@ public sealed class DeviceAgentOptions
     /// <summary>When true, hardware calls are simulated (safe for development).</summary>
     public bool MockMode { get; set; }
 
-    public string[] AllowedOrigins { get; set; } =
-    [
-        BeautoraCloudUrls.Production,
-        "https://beautora.app",
-        "http://localhost:3000",
-        "https://localhost:3000"
-    ];
+    public string[] AllowedOrigins { get; set; } = BeautoraCloudUrls.BrowserOrigins;
 
     public string DefaultPrinterId { get; set; } = "";
 

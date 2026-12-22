@@ -100,7 +100,7 @@ public sealed class BeautoraAttendanceBridge : IBeautoraAttendanceBridge
         {
             Configured = IsConfigured(),
             SyncEnabled = bridge.AttendanceSyncEnabled && IsConfigured(),
-            AppUrl = BeautoraCloudUrls.Resolve(bridge.AppUrl),
+            AppUrl = string.Join(", ", BeautoraCloudUrls.PunchTargets(bridge.AppUrl)),
             ActiveDeviceId = _activeDeviceId,
             LastSyncUtc = _lastSyncUtc,
             WatermarkUtc = _watermarkUtc,
@@ -258,56 +258,76 @@ public sealed class BeautoraAttendanceBridge : IBeautoraAttendanceBridge
         }
 
         var resolvedAction = action is "check_in" or "check_out" ? action : "toggle";
-        var attendanceUrl = BeautoraCloudUrls.Api(_options.Beautora.AppUrl, "/api/devices/attendance");
         var client = _httpClientFactory.CreateClient("BeautoraAttendance");
+        BeautoraPunchResult? lastFailure = null;
+        BeautoraPunchResult? firstSuccess = null;
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, attendanceUrl);
-        request.Headers.TryAddWithoutValidation("X-Device-Key", _options.Beautora.AttendanceApiKey);
-        request.Content = JsonContent.Create(new
+        foreach (var attendanceUrl in BeautoraCloudUrls.ApiAll(_options.Beautora.AppUrl, "/api/devices/attendance"))
         {
-            thumbId = id,
-            action = resolvedAction,
-            at = at?.ToUniversalTime().ToString("O"),
-            externalKey
-        }, options: JsonOpts);
-
-        try
-        {
-            using var response = await client.SendAsync(request, cancellationToken);
-            var body = await response.Content.ReadFromJsonAsync<BeautoraAttendanceResponse>(JsonOpts, cancellationToken)
-                       ?? new BeautoraAttendanceResponse();
-
-            if (!response.IsSuccessStatusCode)
+            using var request = new HttpRequestMessage(HttpMethod.Post, attendanceUrl);
+            request.Headers.TryAddWithoutValidation("X-Device-Key", _options.Beautora.AttendanceApiKey);
+            request.Content = JsonContent.Create(new
             {
-                return new BeautoraPunchResult
+                thumbId = id,
+                action = resolvedAction,
+                at = at?.ToUniversalTime().ToString("O"),
+                externalKey
+            }, options: JsonOpts);
+
+            try
+            {
+                using var response = await client.SendAsync(request, cancellationToken);
+                var body = await response.Content.ReadFromJsonAsync<BeautoraAttendanceResponse>(JsonOpts, cancellationToken)
+                           ?? new BeautoraAttendanceResponse();
+
+                if (!response.IsSuccessStatusCode)
                 {
-                    Success = false,
-                    Error = body.Error ?? $"Beautora returned {(int)response.StatusCode}",
+                    lastFailure = new BeautoraPunchResult
+                    {
+                        Success = false,
+                        Error = body.Error ?? $"Beautora returned {(int)response.StatusCode}",
+                        StatusCode = (int)response.StatusCode
+                    };
+                    _logger.LogWarning(
+                        "Beautora punch → {Url} failed for thumbId={ThumbId}: {Error}",
+                        attendanceUrl,
+                        id,
+                        lastFailure.Error);
+                    continue;
+                }
+
+                firstSuccess ??= new BeautoraPunchResult
+                {
+                    Success = body.Ok || string.IsNullOrEmpty(body.Error),
+                    Deduped = body.Deduped,
+                    Action = body.Action,
+                    StaffName = body.StaffName,
+                    StaffId = body.StaffId,
+                    At = body.At,
                     StatusCode = (int)response.StatusCode
                 };
             }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Beautora punch → {Url} failed for thumbId={ThumbId}", attendanceUrl, id);
+                lastFailure = new BeautoraPunchResult
+                {
+                    Success = false,
+                    Error = ex.Message,
+                    StatusCode = 502
+                };
+            }
+        }
 
-            return new BeautoraPunchResult
-            {
-                Success = body.Ok || string.IsNullOrEmpty(body.Error),
-                Deduped = body.Deduped,
-                Action = body.Action,
-                StaffName = body.StaffName,
-                StaffId = body.StaffId,
-                At = body.At,
-                StatusCode = (int)response.StatusCode
-            };
-        }
-        catch (Exception ex)
+        if (firstSuccess is not null)
+            return firstSuccess;
+
+        return lastFailure ?? new BeautoraPunchResult
         {
-            _logger.LogWarning(ex, "Beautora punch failed for thumbId={ThumbId}", id);
-            return new BeautoraPunchResult
-            {
-                Success = false,
-                Error = ex.Message,
-                StatusCode = 502
-            };
-        }
+            Success = false,
+            Error = "Beautora punch failed",
+            StatusCode = 502
+        };
     }
 
     private bool IsConfigured() =>

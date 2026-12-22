@@ -189,36 +189,15 @@ public sealed class ZktecoRealtimeWatchHostedService : BackgroundService
 
     private async Task PushToBeautoraAsync(string userId, DateTimeOffset at, CancellationToken ct)
     {
-        var punchUrl = BeautoraCloudUrls.Api(_options.Beautora.AppUrl, "/api/agent/thumb-punch");
-
-        try
-        {
-            var client = _httpClientFactory.CreateClient("BeautoraAttendance");
-            using var request = new HttpRequestMessage(HttpMethod.Post, punchUrl);
-            request.Headers.TryAddWithoutValidation("X-Beautora-Agent-Key", _options.ApiKey);
-            request.Content = JsonContent.Create(new
-            {
-                thumbId = userId,
-                action = "toggle",
-                at = at.ToUniversalTime().ToString("O"),
-                externalKey = $"{userId}@{at.ToUnixTimeMilliseconds()}"
-            });
-
-            using var response = await client.SendAsync(request, ct);
-            var body = await response.Content.ReadAsStringAsync(ct);
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogWarning(
-                    "Beautora thumb-punch failed ({Status}): {Body}",
-                    (int)response.StatusCode, body);
-                return;
-            }
-
-            _logger.LogInformation("Beautora thumb-punch ok: {Body}", body);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Beautora thumb-punch POST failed for user={User}", userId);
-        }
+        var pushed = await Beautora.DeviceAgent.Services.Attendance.BeautoraCloudPunch.PostThumbPunchAsync(
+            _httpClientFactory,
+            _options,
+            userId,
+            at,
+            $"{userId}@{at.ToUnixTimeMilliseconds()}",
+            ct,
+            _logger);
+        if (!pushed)
+            _logger.LogWarning("Beautora thumb-punch POST failed for user={User}", userId);
     }
 }

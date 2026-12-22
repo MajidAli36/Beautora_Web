@@ -61,6 +61,14 @@ function Set-LeanJson([string]$path) {
   $da | Add-Member -NotePropertyName DiscoveryIntervalMinutes -NotePropertyValue 15 -Force
   $da | Add-Member -NotePropertyName Host -NotePropertyValue "0.0.0.0" -Force
   $da | Add-Member -NotePropertyName Port -NotePropertyValue 17890 -Force
+  $da | Add-Member -NotePropertyName AllowedOrigins -NotePropertyValue @(
+    "https://www.beautora.app",
+    "https://beautora.app",
+    "http://158.220.110.8",
+    "https://158.220.110.8",
+    "http://localhost:3000",
+    "https://localhost:3000"
+  ) -Force
   if (-not $da.Beautora) { $da | Add-Member -NotePropertyName Beautora -NotePropertyValue ([pscustomobject]@{}) -Force }
   $da.Beautora | Add-Member -NotePropertyName AppUrl -NotePropertyValue $cloudUrl -Force
   $da.Beautora | Add-Member -NotePropertyName AttendanceSyncEnabled -NotePropertyValue $true -Force
@@ -207,6 +215,12 @@ Write-Host "Creating Windows service..."
 New-Service -Name $ServiceName -BinaryPathName "`"$exe`"" -DisplayName $DisplayName `
   -Description "SyncOps local device bridge. Syncs attendance to $CloudUrl." `
   -StartupType Automatic | Out-Null
+
+$svcKey = "HKLM:\SYSTEM\CurrentControlSet\Services\$ServiceName"
+New-ItemProperty -Path $svcKey -Name Environment -PropertyType MultiString -Force -Value @(
+  "ASPNETCORE_ENVIRONMENT=Production",
+  "BEAUTORA_APP_URL=$CloudUrl"
+) | Out-Null
 
 sc.exe config $ServiceName start= delayed-auto | Out-Null
 sc.exe failure $ServiceName reset= 86400 actions= restart/10000/restart/30000/restart/60000 | Out-Null

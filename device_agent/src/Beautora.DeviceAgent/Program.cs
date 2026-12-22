@@ -83,7 +83,7 @@ builder.Services.AddCors(options =>
 
         policy.WithOrigins(agentOptions.AllowedOrigins.Length > 0
                 ? agentOptions.AllowedOrigins
-                : [BeautoraCloudUrls.Production, "https://beautora.app", "http://localhost:3000"])
+                : BeautoraCloudUrls.BrowserOrigins)
             .AllowAnyHeader()
             .AllowAnyMethod();
     });
@@ -200,11 +200,13 @@ app.MapZktecoAdmsEndpoints();
 
 var lanIp = Beautora.DeviceAgent.Security.LanAddressHelper.GetPreferredLanIPv4() ?? "192.168.1.100";
 var resolvedCloud = BeautoraCloudUrls.Resolve(agentOptions.Beautora.AppUrl);
+var punchTargets = string.Join(", ", BeautoraCloudUrls.PunchTargets(agentOptions.Beautora.AppUrl));
 app.Logger.LogWarning(
-    "{Agent} listening on {Url} | Cloud DB/API → {CloudUrl} | DisableSecurity={Open} | ZK Cloud Server → {LanIp}:{Port} Proxy=OFF",
+    "{Agent} listening on {Url} | Cloud DB/API → {CloudUrl} | Punch targets → {PunchTargets} | DisableSecurity={Open} | ZK Cloud Server → {LanIp}:{Port} Proxy=OFF",
     agentOptions.AgentName,
     agentOptions.ListenUrl,
     resolvedCloud,
+    punchTargets,
     agentOptions.DisableSecurity,
     lanIp,
     agentOptions.Port);

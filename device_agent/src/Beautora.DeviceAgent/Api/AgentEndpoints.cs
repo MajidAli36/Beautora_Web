@@ -155,23 +155,17 @@ public static class AgentEndpoints
 
             var services = http.HttpContext.RequestServices;
             var options = services.GetRequiredService<IOptions<DeviceAgentOptions>>().Value;
-            var punchUrl = BeautoraCloudUrls.Api(options.Beautora.AppUrl, "/api/agent/thumb-punch");
             var pushed = false;
             try
             {
                 var factory = services.GetRequiredService<IHttpClientFactory>();
-                var client = factory.CreateClient("BeautoraAttendance");
-                using var request = new HttpRequestMessage(HttpMethod.Post, punchUrl);
-                request.Headers.TryAddWithoutValidation("X-Beautora-Agent-Key", options.ApiKey);
-                request.Content = System.Net.Http.Json.JsonContent.Create(new
-                {
-                    thumbId = userId,
-                    action = "toggle",
-                    at = at.ToUniversalTime().ToString("O"),
-                    externalKey = $"{userId}@{at.ToUnixTimeMilliseconds()}"
-                });
-                using var response = await client.SendAsync(request, ct);
-                pushed = response.IsSuccessStatusCode;
+                pushed = await Beautora.DeviceAgent.Services.Attendance.BeautoraCloudPunch.PostThumbPunchAsync(
+                    factory,
+                    options,
+                    userId,
+                    at,
+                    $"{userId}@{at.ToUnixTimeMilliseconds()}",
+                    ct);
             }
             catch
             {

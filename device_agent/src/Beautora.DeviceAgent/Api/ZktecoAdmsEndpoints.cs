@@ -202,25 +202,16 @@ public static class ZktecoAdmsEndpoints
         try
         {
             var options = services.GetRequiredService<Microsoft.Extensions.Options.IOptions<Beautora.DeviceAgent.Configuration.DeviceAgentOptions>>().Value;
-            var punchUrl = Beautora.DeviceAgent.Configuration.BeautoraCloudUrls.Api(
-                options.Beautora.AppUrl,
-                "/api/agent/thumb-punch");
-
             var factory = services.GetRequiredService<IHttpClientFactory>();
-            var client = factory.CreateClient("BeautoraAttendance");
-            using var request = new HttpRequestMessage(HttpMethod.Post, punchUrl);
-            request.Headers.TryAddWithoutValidation("X-Beautora-Agent-Key", options.ApiKey);
-            request.Content = JsonContent.Create(new
-            {
-                thumbId = userId,
-                action = "toggle",
-                at = at.ToUniversalTime().ToString("O"),
-                externalKey
-            });
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(8));
-            using var response = await client.SendAsync(request, timeout.Token);
-            return response.IsSuccessStatusCode;
+            var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("ZktecoAdms");
+            return await BeautoraCloudPunch.PostThumbPunchAsync(
+                factory,
+                options,
+                userId,
+                at,
+                externalKey,
+                ct,
+                logger);
         }
         catch
         {

@@ -43,6 +43,12 @@ New-Service -Name $ServiceName -BinaryPathName "`"$exe`"" -DisplayName $DisplayN
   -Description "SyncOps local device bridge. Syncs attendance to $CloudUrl." `
   -StartupType Automatic | Out-Null
 
+$svcKey = "HKLM:\SYSTEM\CurrentControlSet\Services\$ServiceName"
+New-ItemProperty -Path $svcKey -Name Environment -PropertyType MultiString -Force -Value @(
+  "ASPNETCORE_ENVIRONMENT=Production",
+  "BEAUTORA_APP_URL=$CloudUrl"
+) | Out-Null
+
 sc.exe config $ServiceName start= delayed-auto | Out-Null
 sc.exe failure $ServiceName reset= 86400 actions= restart/10000/restart/30000/restart/60000 | Out-Null
 sc.exe failureflag $ServiceName 1 | Out-Null
